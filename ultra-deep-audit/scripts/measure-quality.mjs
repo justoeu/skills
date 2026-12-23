@@ -18,6 +18,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import { checkParents, protectedName, sourceScope } from "./source-scope.mjs";
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -27,7 +28,12 @@ function arg(name, fallback) {
 
 const root = path.resolve(arg("root", "."));
 const outPath = arg("out", "");
-const scopeArg = arg("scope", "");
+const scopeArg = arg("scope", null);
+if (
+  process.argv.includes("--scope") &&
+  (!scopeArg || scopeArg.startsWith("--"))
+)
+  throw Error("missing source scope");
 const topN = Number(arg("top", "40")) || 40;
 // TOOL-ORC-002: the cap used to be a hardcoded 8, which silently swallowed
 // backend/src/main/java/com/appgp/backend/<layer>/<pkg>/ (depth 9) — i.e. the whole
@@ -115,7 +121,12 @@ function walk(dir, files, depth = 0) {
   }
   for (const ent of entries) {
     const p = path.join(dir, ent.name);
-    if (SKIP_DIR.has(ent.name) || ent.name.startsWith(".")) {
+    if (
+      SKIP_DIR.has(ent.name) ||
+      ent.name.startsWith(".") ||
+      protectedName(ent.name) ||
+      ent.isSymbolicLink()
+    ) {
       // Symlinked directories report isDirectory() === false, so they are never
       // traversed and the walk cannot cycle — the cap is a guardrail, not a filter.
       if (ent.isDirectory()) {
@@ -127,7 +138,7 @@ function walk(dir, files, depth = 0) {
       continue;
     }
     if (ent.isDirectory()) walk(p, files, depth + 1);
-    else if (EXT.has(path.extname(ent.name))) files.push(p);
+    else if (ent.isFile() && EXT.has(path.extname(ent.name))) files.push(p);
   }
 }
 
@@ -141,7 +152,11 @@ const TEST_FILE_RE =
 
 /** Test sources are measured too, but flagged so Daedalus/Laconic can rank production first. */
 function isTestPath(fileRel) {
-  return TEST_PATH_RE.test(fileRel) || TEST_FILE_RE.test(fileRel);
+  return (
+    TEST_PATH_RE.test(fileRel) ||
+    TEST_FILE_RE.test(fileRel) ||
+    fileRel.endsWith("_test.go")
+  );
 }
 
 function normalizeLine(s) {
@@ -279,7 +294,6 @@ function shingles(content, fileRel) {
       hash,
       path: fileRel,
       line: i + 1,
-      preview: slice[0].slice(0, 80),
     });
   }
   return out;
@@ -288,14 +302,13 @@ function shingles(content, fileRel) {
 // collect files
 let files = [];
 if (scopeArg) {
-  for (const s of scopeArg
-    .split(",")
-    .map((x) => x.trim())
-    .filter(Boolean)) {
-    const p = path.isAbsolute(s) ? s : path.join(root, s);
+  for (const s of sourceScope(root, scopeArg)) {
+    const p = path.join(root, s);
     try {
-      if (fs.statSync(p).isDirectory()) walk(p, files);
-      else if (fs.statSync(p).isFile()) files.push(p);
+      checkParents(root, s);
+      const st = fs.lstatSync(p);
+      if (st.isDirectory()) walk(p, files);
+      else if (st.isFile() && EXT.has(path.extname(s))) files.push(p);
       else traversal.invalid_scopes.push(s);
     } catch (e) {
       traversal.invalid_scopes.push(s);
@@ -307,7 +320,7 @@ if (scopeArg) {
 
 files = [...new Set(files)];
 const functions = [];
-const shingleMap = new Map(); // hash -> [{path,line,preview}]
+const shingleMap = new Map(); // hash -> [{path,line}]
 const longFunctions = [];
 
 for (const fp of files) {
@@ -359,7 +372,6 @@ for (const [, locs] of shingleMap) {
     occurrences: uniq.slice(0, 8).map((u) => ({
       path: u.path,
       line: u.line,
-      preview: u.preview,
     })),
   });
 }
@@ -375,7 +387,8 @@ const verbosity_candidates = functions
 const result = {
   generated_at: new Date().toISOString(),
   root,
-  files_scanned: files.length,
+  files_scanned: files.length - traversal.unreadable_files.length,
+  measurement: "heuristic",
   traversal: {
     ...traversal,
     complete:
@@ -392,6 +405,12 @@ const result = {
     clone_window_lines: 8,
   },
   hotspots,
+  production_hotspots: functions
+    .filter((f) => !f.test_file && (f.cyclomatic >= 12 || f.nesting >= 4))
+    .slice(0, topN),
+  test_hotspots: functions
+    .filter((f) => f.test_file && (f.cyclomatic >= 12 || f.nesting >= 4))
+    .slice(0, topN),
   long_low_cc: verbosity_candidates,
   clones: clonesOut,
   stats: {

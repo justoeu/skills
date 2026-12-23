@@ -153,7 +153,10 @@ const gitRoot =
   meta.root || sh("git rev-parse --show-toplevel") || process.cwd();
 
 const appName =
-  arg("app") || meta.app || meta.app_name || detectAppName(gitRoot);
+  arg("app") ||
+  meta.app ||
+  meta.app_name ||
+  (meta.scope ? path.basename(meta.root || gitRoot) : detectAppName(gitRoot));
 const branchName =
   arg("branch") ||
   meta.branch ||
@@ -164,7 +167,9 @@ let headSha = meta.head || meta.sha || meta.commit || "";
 if (!headSha || headSha === "HEAD" || headSha === "head") {
   headSha = sh("git rev-parse --short HEAD", gitRoot) || "";
 }
-const version = arg("version") || detectVersion(gitRoot, meta);
+const version =
+  arg("version") ||
+  (meta.scope ? meta.version || "unknown" : detectVersion(gitRoot, meta));
 const runMode = meta.mode || "full";
 const depth = meta.depth || (runMode === "full" ? "deep" : "fast");
 const effort = meta.effort || (depth === "deep" ? "max" : "n/a");
@@ -236,6 +241,7 @@ report.push(
 );
 report.push("");
 report.push(
+  `Pack integrity: **${gate.pack_complete ? "YES" : "NO"}** · Open findings awaiting review: ${gate.open_review?.pending.length ?? "unknown"}`,
   `Audit verified: **${gate.audit_complete ? "YES" : "NO"}** · Implementation verified: **${gate.implementation_complete ? "YES" : "NO"}**`,
 );
 report.push(`Pending gates: ${gate.errors.join("; ") || "none"}`);

@@ -17,10 +17,15 @@ import {
   bind,
   auditState,
   findingHash,
+  reviewRecord,
+  bound,
+  closed,
 } from "./pack-contract.mjs";
+const separator = process.argv.indexOf("--");
+const options = separator < 0 ? process.argv : process.argv.slice(0, separator);
 const arg = (n, d) => {
-  const i = process.argv.indexOf("--" + n);
-  return i < 0 ? d : process.argv[i + 1];
+  const i = options.indexOf("--" + n);
+  return i < 0 ? d : options[i + 1];
 };
 const action = process.argv[2],
   dir = arg("dir");
@@ -100,19 +105,24 @@ try {
       if (!baseCommit || !git(["merge-base", head, baseCommit]))
         throw Error(`invalid or unrelated Git base: ${baseRef}`);
     }
+    const scope = arg("scope", null);
+    if (process.argv.includes("--scope") && (!scope || scope.startsWith("--")))
+      throw Error("missing source scope");
+    const digest = snapshot(root, excludes, scope);
     fs.mkdirSync(out, { recursive: true });
     saveMeta(out, {
       schema_version: SCHEMA,
       run_id,
       root,
       excludes,
-      snapshot: snapshot(root, excludes),
+      snapshot: digest,
       head: git(["rev-parse", "HEAD"]),
       branch: git(["branch", "--show-current"]),
       mode,
       depth,
       effort,
-      scope: arg("scope", null),
+      scope,
+      require_review: process.argv.includes("--require-review"),
       base: baseRef,
       base_commit: baseCommit,
       intent,
@@ -127,7 +137,7 @@ try {
     if (!["status", "candidate-hash"].includes(action)) processLock(dir);
     let m = meta(dir);
     if (action === "snapshot") {
-      m.snapshot = snapshot(m.root, m.excludes);
+      m.snapshot = snapshot(m.root, m.excludes, m.scope);
       m.head =
         spawnSync("git", ["rev-parse", "HEAD"], {
           cwd: m.root,
@@ -148,6 +158,18 @@ try {
         c = doc.candidates?.find((c) => (c.temp_id || c.id) === arg("id"));
       if (!c) throw Error("candidate missing");
       console.log(hash(JSON.stringify(c)));
+    } else if (action === "review-open") {
+      m = requireCurrent(dir);
+      if (!bound(dir, "FINDINGS.json", m))
+        throw Error("merge findings before review");
+      const id = arg("id");
+      const finding = read(inside(dir, "FINDINGS.json")).find(
+        (f) => f.id === id,
+      );
+      if (!finding || closed(finding)) throw Error("open finding required");
+      const review = reviewRecord(m, finding, arg("reviewer"), arg("decision"));
+      m.open_reviews = { ...m.open_reviews, [id]: review };
+      saveMeta(dir, m);
     } else if (action === "record") {
       m = requireCurrent(dir);
       const id = arg("id"),
@@ -158,6 +180,7 @@ try {
       if (
         !/^[A-Z][A-Z0-9]*-[A-Z]+-\d+$/i.test(id || "") ||
         !["red", "green", "before", "after", "check"].includes(phase) ||
+        !["bug", "characterization", "check", "deps"].includes(mode) ||
         index < 0 ||
         !cmd.length
       )
@@ -168,23 +191,22 @@ try {
         (f) => f.id === id,
       );
       if (!finding) throw Error("finding missing");
-      const env = { ...process.env };
-      delete env.NODE_TEST_CONTEXT;
+      // Never copy the parent environment, pack lock or command output into evidence.
+      const env = { PATH: process.env.PATH, LANG: "C", TZ: "UTC" };
       const r = spawnSync(cmd[0], cmd.slice(1), {
         cwd: m.root,
         env,
-        encoding: "utf8",
+        stdio: "ignore",
         timeout: 120000,
-        maxBuffer: 8 * 1024 * 1024,
       });
-      if (r.error || r.signal)
-        throw Error(`execution did not complete: ${r.error || r.signal}`);
+      if (r.error || r.signal) throw Error("execution did not complete");
       m.sequence = (m.sequence || 0) + 1;
       const log = `evidence/${id}-${phase}-${m.sequence}.json`;
       const value = {
-        command: cmd,
-        stdout: r.stdout,
-        stderr: r.stderr,
+        command: ["[omitted]"],
+        redacted: true,
+        stdout: "",
+        stderr: "",
         exit_code: r.status,
       };
       atomic(inside(dir, log), value);
@@ -195,7 +217,8 @@ try {
         snapshot: m.snapshot,
         sequence: m.sequence,
         finding_hash: findingHash(finding),
-        command: cmd,
+        command: ["[omitted]"],
+        redacted: true,
         exit_code: r.status,
         log,
         log_hash: hash(fs.readFileSync(inside(dir, log))),
@@ -233,7 +256,9 @@ try {
       const rows = read(path.join(dir, "FINDINGS.json"));
       console.log(JSON.stringify(auditState(dir, rows), null, 2));
     } else
-      throw Error("usage: pack-state init|snapshot|bind|record|attest|status");
+      throw Error(
+        "usage: pack-state init|snapshot|bind|record|attest|review-open|status",
+      );
   }
 } catch (e) {
   console.error(e.message);

@@ -194,7 +194,9 @@ const appName =
   metaDoc.app_name ||
   metaDoc.project ||
   metaDoc.project_name ||
-  detectAppName(resolveRoot) ||
+  (metaDoc.scope
+    ? path.basename(metaDoc.root || resolveRoot)
+    : detectAppName(resolveRoot)) ||
   "unknown-app";
 
 const branchName =
@@ -211,7 +213,11 @@ const headSha =
   sh("git rev-parse --short HEAD", resolveRoot) ||
   "";
 
-const appVersion = versionArg || detectVersion(resolveRoot, metaDoc);
+const appVersion =
+  versionArg ||
+  (metaDoc.scope
+    ? metaDoc.version || "unknown"
+    : detectVersion(resolveRoot, metaDoc));
 
 const runMeta = {
   ...metaDoc,
@@ -223,7 +229,7 @@ const runMeta = {
   root: metaDoc.root || resolveRoot,
 };
 
-const agents = {
+const catalog = {
   Atlas: {
     emoji: "🏛️",
     color: "#6366f1",
@@ -298,6 +304,21 @@ const agents = {
   },
   Oracle: { emoji: "🔮", color: "#a855f7", blurb: "Report / Roadmap" },
 };
+
+const roster = Array.isArray(metaDoc.expected_agents)
+  ? new Set(
+      metaDoc.expected_agents.map((file) =>
+        String(file).replace(/-freshness\.json$/, ".json"),
+      ),
+    )
+  : null;
+const agents = Object.fromEntries(
+  Object.entries(catalog).filter(([name]) =>
+    roster
+      ? roster.has(`agent-${name.toLowerCase()}.json`)
+      : findings.some((f) => f.agent === name),
+  ),
+);
 
 const sevOrder = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 };
 const sevColor = {
@@ -527,6 +548,7 @@ const html = `<!DOCTYPE html>
 <body>
 <header>
   <h1>${escapeHtml(title)}</h1>
+  <p>Pack integrity: ${gate.pack_complete ? "YES" : "NO"} · Open findings awaiting review: ${gate.open_review?.pending.length ?? "unknown"}</p>
   <p>Audit verified: ${gate.audit_complete ? "YES" : "NO"} · Implementation verified: ${gate.implementation_complete ? "YES" : "NO"}</p>
   <p>${escapeHtml(gate.errors.join("; "))}</p>
   <div class="app-line" aria-label="Target application, version and branch">
@@ -538,8 +560,8 @@ const html = `<!DOCTYPE html>
   </div>
   <div class="meta">
     Generated: ${generatedAt} ·
-    SDD-17 · Skill <code>ultra-deep-audit</code> ·
-    Agents: ${Object.keys(agents).join(" · ")}
+    Skill <code>ultra-deep-audit</code> ·
+    ${roster ? "Selected agents" : "Agents in findings"}: ${Object.keys(agents).join(" · ") || "—"}
   </div>
 </header>
 <div class="layout">
@@ -630,9 +652,8 @@ const html = `<!DOCTYPE html>
   </main>
 </div>
 <footer>
-  Ultra-Deep Quality Audit · Sentinel deep + Artemis Caça-bugs + Prism latest-stable ·
-  Cada etapa é dona de um agente nomeado · Oracle compõe este relatório.<br/>
-  Each stage is owned by a named agent · Oracle composes this report.
+  Ultra-Deep Quality Audit · ${Object.keys(agents).length} papéis listados ·
+  A seleção de agentes não comprova a execução de cada controle.
 </footer>
 <script>
 const FINDINGS = ${dataJson};
@@ -1006,14 +1027,13 @@ if (exportDepsBtn) {
     URL.revokeObjectURL(a.href);
   });
 }
-$('expandAll').addEventListener('click', () => {
-  document.querySelectorAll('.finding .box').forEach(b => b.style.display = '');
-});
-$('collapseAll').addEventListener('click', () => {
+function showDetails(visible) {
   document.querySelectorAll('.finding .grid2, .finding .box:last-child').forEach(b => {
-    b.style.display = b.style.display === 'none' ? '' : 'none';
+    b.style.display = visible ? '' : 'none';
   });
-});
+}
+$('expandAll').addEventListener('click', () => showDetails(true));
+$('collapseAll').addEventListener('click', () => showDetails(false));
 
 renderCards();
 renderAgentList();

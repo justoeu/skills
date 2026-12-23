@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { spawnSync } from "node:child_process";
+import { checkParents, selected, sourceScope } from "./source-scope.mjs";
 export const SCHEMA = 2;
 export const hash = (value) =>
   crypto.createHash("sha256").update(value).digest("hex");
@@ -112,8 +113,9 @@ export function inside(dir, rel) {
     throw Error("artifact symlink escapes pack");
   return p;
 }
-export function snapshot(root, exclude = []) {
+export function snapshot(root, exclude = [], scope = null) {
   root = fs.realpathSync(root);
+  const roots = sourceScope(root, scope);
   const skip = new Set([
     ".git",
     "node_modules",
@@ -132,7 +134,12 @@ export function snapshot(root, exclude = []) {
       .sort((a, b) => a.name.localeCompare(b.name))) {
       const p = path.join(dir, ent.name),
         rel = path.relative(root, p).split(path.sep).join("/");
-      if (skip.has(ent.name) || omitted(rel)) continue;
+      if (
+        skip.has(ent.name) ||
+        omitted(rel) ||
+        !selected(rel, roots, ent.isDirectory())
+      )
+        continue;
       if (ent.isDirectory()) walk(p);
       else if (ent.isSymbolicLink())
         names.push([rel, "symlink:" + fs.readlinkSync(p)]);
@@ -149,24 +156,50 @@ export function snapshot(root, exclude = []) {
     for (const rel of [
       ...new Set(git.stdout.split("\0").filter(Boolean)),
     ].sort()) {
-      if (omitted(rel) || rel.split("/").some((x) => skip.has(x))) continue;
+      if (
+        !selected(rel, roots) ||
+        omitted(rel) ||
+        rel.split("/").some((x) => skip.has(x))
+      )
+        continue;
+      checkParents(root, rel);
       const p = path.join(root, rel);
-      if (!fs.existsSync(p)) {
+      const st = fs.lstatSync(p, { throwIfNoEntry: false });
+      if (!st) {
         names.push([rel, "deleted"]);
         continue;
       }
-      const st = fs.lstatSync(p);
       if (st.isSymbolicLink())
         names.push([rel, "symlink:" + fs.readlinkSync(p)]);
       else if (st.isFile()) names.push([rel, hash(fs.readFileSync(p))]);
     }
-  } else walk(root);
+  } else {
+    if (
+      (git.error && git.error.code !== "ENOENT") ||
+      fs.existsSync(path.join(root, ".git"))
+    )
+      throw Error("cannot enumerate Git source files");
+    walk(root);
+  }
+  for (const prefix of roots) {
+    if (
+      !names.some(
+        ([rel, digest]) =>
+          digest !== "deleted" &&
+          !digest.startsWith("symlink:") &&
+          (rel === prefix || rel.startsWith(prefix + "/")),
+      )
+    )
+      throw Error("source scope contains no eligible files");
+  }
   const branch =
     spawnSync("git", ["branch", "--show-current"], {
       cwd: root,
       encoding: "utf8",
     }).stdout?.trim() || "";
-  return hash(JSON.stringify({ branch, names }));
+  return hash(
+    JSON.stringify(roots.length ? { branch, roots, names } : { branch, names }),
+  );
 }
 export function meta(dir, required = true) {
   const file = path.join(dir, "run-meta.json");
@@ -192,7 +225,14 @@ export function saveMeta(dir, m) {
   atomic(path.join(dir, "run-meta.json"), m);
 }
 export function current(m) {
-  return snapshot(m.root, m.excludes || []) === m.snapshot;
+  if (m.require_review && m.head) {
+    const head = spawnSync("git", ["rev-parse", "--verify", "HEAD"], {
+      cwd: m.root,
+      encoding: "utf8",
+    });
+    if (head.status !== 0 || head.stdout.trim() !== m.head) return false;
+  }
+  return snapshot(m.root, m.excludes || [], m.scope) === m.snapshot;
 }
 export function requireCurrent(dir) {
   const m = meta(dir);
@@ -387,6 +427,38 @@ export function validationErrors(dir, id, m) {
   }
   return errors;
 }
+// Separate from fix evidence. The reviewer identity is a local declaration.
+export function reviewRecord(m, finding, reviewer, decision) {
+  if (
+    typeof reviewer !== "string" ||
+    !/^[a-z0-9][a-z0-9._-]{0,63}$/i.test(reviewer) ||
+    reviewer.toLowerCase() === String(finding.agent).toLowerCase()
+  )
+    throw Error("independent reviewer required");
+  if (!["confirmed", "pending"].includes(decision))
+    throw Error("invalid review decision");
+  return {
+    producer: finding.agent,
+    reviewer,
+    decision,
+    run_id: m.run_id,
+    head: m.head || null,
+    snapshot: m.snapshot,
+    finding_hash: hash(JSON.stringify(finding)),
+  };
+}
+
+function reviewValid(m, finding) {
+  const stored = m.open_reviews?.[finding.id];
+  if (stored?.decision !== "confirmed") return false;
+  try {
+    const expected = reviewRecord(m, finding, stored.reviewer, stored.decision);
+    return Object.entries(expected).every(([k, v]) => stored[k] === v);
+  } catch {
+    return false;
+  }
+}
+
 export function auditState(dir, findings = []) {
   const errors = [];
   let m;
@@ -457,6 +529,11 @@ export function auditState(dir, findings = []) {
     for (const [stage, s] of Object.entries(a))
       if (!s.ok) errors.push(`${stage}: ${s.error}`);
   } catch {}
+  const pack_complete = errors.length === 0;
+  const open = findings.filter((f) => !closed(f));
+  const pending = open.filter((f) => !reviewValid(m, f)).map((f) => f.id);
+  if (m.require_review && pending.length)
+    errors.push("independent review pending: " + pending.join(", "));
   const audit_complete = errors.length === 0;
   const implementation = [];
   try {
@@ -479,6 +556,8 @@ export function auditState(dir, findings = []) {
   const implementation_complete = audit_complete && implementation.length === 0;
   return {
     audit_complete,
+    pack_complete,
+    open_review: { required: !!m.require_review, total: open.length, pending },
     implementation_complete,
     complete: m.intent === "fix" ? implementation_complete : audit_complete,
     errors: [...errors, ...(m.intent === "fix" ? implementation : [])],

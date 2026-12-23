@@ -6,6 +6,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { selected, sourceScope } from './source-scope.mjs';
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -15,6 +16,10 @@ function arg(name, fallback) {
 
 const root = path.resolve(arg('root', '.'));
 
+const scope = arg('scope', null);
+if (process.argv.includes('--scope') && (!scope || scope.startsWith('--'))) throw Error('missing source scope');
+const roots = sourceScope(root, scope);
+const traversal = { files_seen: 0, skipped: 0, unreadable: [], truncated: [] };
 const SKIP = new Set([
   'node_modules',
   '.git',
@@ -32,36 +37,43 @@ const SKIP = new Set([
 ]);
 
 function exists(rel) {
-  return fs.existsSync(path.join(root, rel));
+  return selected(rel, roots) && fs.existsSync(path.join(root, rel));
 }
 
 function walk(dir, onFile, depth = 0) {
-  if (depth > 5) return;
+  if (depth > 64) return void traversal.truncated.push(rel(dir));
   let entries;
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
   } catch {
+    traversal.unreadable.push(rel(dir));
     return;
   }
   for (const ent of entries) {
-    if (SKIP.has(ent.name)) continue;
-    const p = path.join(dir, nameOf(ent));
+    const p = path.join(dir, ent.name);
+    if (SKIP.has(ent.name) || ent.isSymbolicLink() ||
+        !selected(rel(p), roots, ent.isDirectory()) ||
+        (ent.isDirectory() && ent.name.startsWith('.') && !roots.some(s => s === rel(p) || s.startsWith(rel(p) + '/')))) {
+      traversal.skipped++;
+      continue;
+    }
     if (ent.isDirectory()) walk(p, onFile, depth + 1);
-    else onFile(ent.name, p);
+    else if (ent.isFile()) {
+      traversal.files_seen++;
+      onFile(ent.name, p);
+    }
   }
-}
-function nameOf(ent) {
-  return ent.name;
 }
 
 function rel(p) {
-  return path.relative(root, p) || path.basename(p);
+  return path.relative(root, p).split(path.sep).join('/') || path.basename(p);
 }
 
 function readJson(p) {
   try {
     return JSON.parse(fs.readFileSync(p, 'utf8'));
   } catch {
+    traversal.unreadable.push(rel(p));
     return null;
   }
 }
@@ -70,6 +82,7 @@ function readText(p) {
   try {
     return fs.readFileSync(p, 'utf8');
   } catch {
+    traversal.unreadable.push(rel(p));
     return '';
   }
 }
@@ -101,6 +114,10 @@ const EXT_LANG = {
   '.scala': 'scala',
   '.dart': 'dart',
 };
+
+function adjacent(file, name) {
+  return exists(rel(path.join(path.dirname(file), name)));
+}
 
 const foundExt = new Set();
 
@@ -134,14 +151,14 @@ walk(root, (name, p) => {
     if (has('@nestjs/core')) frameworks.add('nestjs');
     if (has('electron')) frameworks.add('electron');
     if (has('react-native')) frameworks.add('react-native');
-    if (fs.existsSync(path.join(path.dirname(p), 'bun.lock')) || fs.existsSync(path.join(path.dirname(p), 'bun.lockb'))) {
+    if (adjacent(p, 'bun.lock') || adjacent(p, 'bun.lockb')) {
       package_managers.add('bun');
     }
-    if (fs.existsSync(path.join(path.dirname(p), 'pnpm-lock.yaml'))) package_managers.add('pnpm');
-    if (fs.existsSync(path.join(path.dirname(p), 'yarn.lock'))) package_managers.add('yarn');
-    if (fs.existsSync(path.join(path.dirname(p), 'package-lock.json'))) package_managers.add('npm');
+    if (adjacent(p, 'pnpm-lock.yaml')) package_managers.add('pnpm');
+    if (adjacent(p, 'yarn.lock')) package_managers.add('yarn');
+    if (adjacent(p, 'package-lock.json')) package_managers.add('npm');
     languages.add('javascript');
-    if (fs.existsSync(path.join(path.dirname(p), 'tsconfig.json')) || has('typescript')) {
+    if (adjacent(p, 'tsconfig.json') || has('typescript')) {
       languages.add('typescript');
     }
     signals.push(`node:${pkg.name || path.dirname(r) || 'app'}`);
@@ -327,6 +344,7 @@ if ([...frameworks].includes('spring-boot') || [...frameworks].includes('spring'
 
 const out = {
   root,
+  traversal: { ...traversal, complete: !traversal.unreadable.length && !traversal.truncated.length },
   languages: [...languages].sort(),
   frameworks: [...frameworks].sort(),
   package_managers: [...package_managers].sort(),

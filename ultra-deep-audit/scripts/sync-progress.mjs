@@ -302,7 +302,9 @@ const appName =
   prevMeta.app ||
   prevMeta.app_name ||
   prevMeta.project ||
-  detectAppName(gitRoot);
+  (prevMeta.scope
+    ? path.basename(prevMeta.root || gitRoot)
+    : detectAppName(gitRoot));
 const branchName =
   arg("branch") ||
   prevMeta.branch ||
@@ -313,7 +315,11 @@ let headSha = prevMeta.head || prevMeta.sha || prevMeta.commit || "";
 if (!headSha || headSha === "HEAD" || headSha === "head") {
   headSha = sh("git rev-parse --short HEAD", gitRoot) || "";
 }
-const appVersion = arg("version") || detectVersion(gitRoot, prevMeta);
+const appVersion =
+  arg("version") ||
+  (prevMeta.scope
+    ? prevMeta.version || "unknown"
+    : detectVersion(gitRoot, prevMeta));
 const runMode = prevMeta.mode || arg("mode", "full");
 const runMeta = {
   ...prevMeta,
@@ -349,6 +355,10 @@ lines.push(`| Total | ${findings.length} |`);
 lines.push(`| DONE | ${done.length} |`);
 lines.push(`| OPEN | ${open.length} |`);
 lines.push(`| Progress | **${pct}%** |`);
+lines.push(`| Pack integrity | ${gate.pack_complete ? "YES" : "NO"} |`);
+lines.push(
+  `| Open findings awaiting review | ${gate.open_review?.pending.length ?? "unknown"} |`,
+);
 lines.push(`| Audit verified | ${gate.audit_complete ? "YES" : "NO"} |`);
 lines.push(
   `| Implementation verified | ${gate.implementation_complete ? "YES" : "NO"} |`,

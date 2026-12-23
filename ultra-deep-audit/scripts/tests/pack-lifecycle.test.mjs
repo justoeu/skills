@@ -6,6 +6,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { runInNewContext } from "node:vm";
 import { read, auditState, hash } from "../pack-contract.mjs";
 import {
+  scripts,
   fixture,
   run,
   ok,
@@ -572,7 +573,7 @@ test("concurrent binds cannot both succeed while losing a binding", async (t) =>
     [
       "--require",
       hook,
-      path.resolve("ultra-deep-audit/scripts/pack-state.mjs"),
+      path.join(scripts, "pack-state.mjs"),
       "bind",
       "--dir",
       dir,

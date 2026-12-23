@@ -48,9 +48,15 @@ Bind inventory, hunters and candidates. The candidate set must exactly match hun
 
 Verdicts are TRUE_POSITIVE/FALSE_POSITIVE/INCONCLUSIVE. Inconclusive blocks verification and must be completed, never counted as a refutation. Coverage is `verified` or `not_applicable` only after complete inventory/hunters, with run/snapshot and hashes of every candidate, inventory, hunter and vote input. Gates recheck those hashes even without rerunning the tally. Failed attempts go to attempts.json and stderr/exit nonzero. A previous verified file may remain as history, but the pack is incomplete until that stage succeeds again.
 
+## Source selection and open findings
+
+Use the same comma-separated source files or directories with `--scope` for init, stack detection and quality metrics. Scope is relative to the corpus root and persists across snapshot and status. Start a fresh run for a changed selection or a historical pack with an informational scope. The shared name filter excludes private configuration directories, environment files and common key files. It cannot classify arbitrary filenames or isolate child processes. Use a restricted copy when other readers or project-specific rules apply.
+
+The recommended `init --require-review` enables the per-finding check. After merge, `review-open --id ID --reviewer NAME --decision confirmed|pending` records a declared independent decision under `open_reviews[ID]` in run metadata. The record includes the producing role, reviewer, run, head, snapshot and hash of the complete finding. A stale or missing confirmation blocks completion in this mode. Legacy schema 2 runs retain their original completion policy. Status distinguishes pack integrity, pending open reviews and implementation evidence. Control coverage is reported separately using the [security matrix](security-controls.md).
+
 ## Implementation evidence
 
-`pack-state record` captures command argv, exit_code, output log/hash, run/snapshot, finding-content hash and sequence. Bug requires red before green, characterization before/after, deps/check one successful check. GREEN/after/check must match current snapshot; before/red preserve their earlier snapshot. Logs must remain byte-identical; materially changed finding content requires new validation/review. Commands run in the source root, without shell expansion; use an explicit interpreter only for authorized commands.
+`pack-state record` retains exit_code, structured log/hash, run/snapshot, finding-content hash and sequence. The child receives PATH, LANG and TZ. The command array contains only an omission marker. Output fields are empty and redacted is true. Never pass credentials in arguments. Bug requires red before green, characterization before/after, deps/check one successful check. GREEN/after/check must match current snapshot; before/red preserve their earlier snapshot. Logs must remain byte-identical; materially changed finding content requires new validation/review. Commands run in the source root, without shell expansion; use an explicit interpreter only for authorized commands.
 
 Review file for `attest --kind review`:
 

@@ -3,10 +3,10 @@ name: ultra-deep-audit
 description: >
   Auditoria multi-agente de segurança, N+1, concorrência, recursos, qualidade,
   bugs clássicos e dependências. Delta, full ou --only. Painel deep de três lentes
-  com identidade verificável; produz findings, roadmap, tasks e HTML. Auditoria
+  com revisão registrada; produz findings, roadmap, tasks e HTML. Auditoria
   e implementação têm conclusões separadas. Fixes só quando autorizados.
 metadata:
-  version: 2.0.1
+  version: 2.1.0
 ---
 
 # Ultra-Deep Audit
@@ -22,7 +22,8 @@ O protocolo e os arquivos são **schema 2**, incompatíveis com atestação auto
 - `--depth fast|deep`, `--effort medium|high|max`, `--scope dir,dir`, `--base REF` refinam o escopo. Registre essas escolhas em run-meta e no dispatch; escopo restrito deve aparecer no report.
 - Auditoria é read-only no produto. Escreva apenas o pack. Entregue achados e ofereça implementação; não faça bump, PR, envio ou instalação por consequência de um pedido de auditoria.
 - Fixes autorizados usam `intent=fix`. Um audit concluído pode ter findings OPEN; implementação verificada exige disposições e provas. Não esconda resíduos aceitos como correções feitas.
-- Segredos encontrados ficam mascarados no pack. Não execute exploit, chame provedor para validar chave ou acesse produção.
+- Antes de abrir arquivos ou criar o snapshot, confira a política local e selecione por nome os caminhos autorizados. Não copie segredos, fragmentos, dados pessoais nem saídas brutas para evidências. Descarte o campo inteiro. Não execute exploit, chame provedor para validar chave ou acesse produção.
+- Passe o mesmo `--scope` a init, detect-stack e measure-quality. Prefira uma cópia temporária só com os arquivos autorizados quando houver restrições adicionais. O filtro não isola subprocessos, Git, agentes ou o verificador de dependências. Nesses casos, só execute ferramentas na cópia permitida e registre a cobertura parcial.
 
 ## Roster e prompts
 
@@ -59,7 +60,7 @@ Ownership: cada sintoma fica com seu especialista. Sentinel com `SURFACE_BENCH=o
 
 ```bash
 OUT=$(node "$SKILL_ROOT/scripts/pack-state.mjs" init --root . \
-  --mode delta --intent audit --agents agent-atlas.json,agent-prism.json,agent-prism-freshness.json)
+  --mode delta --intent audit --require-review --agents agent-atlas.json,agent-prism.json,agent-prism-freshness.json)
 ```
 
 Publishers usam lock exclusivo; concorrência retorna erro explícito para repetir após a operação atual. Se um processo morrer sem liberar `.pack.lock`, pare outros writers, confira o PID registrado e arquive/remova o lock somente depois de confirmar que o dono morreu; não há remoção por timeout. Filhos de sync herdam o lock, outros processos não.
@@ -92,7 +93,7 @@ node "$SKILL_ROOT/scripts/measure-quality.mjs" --root . --scope src --strict --o
 node "$SKILL_ROOT/scripts/pack-state.mjs" bind --dir "$OUT" --file quality-metrics.json
 ```
 
-Omita scope para corpus inteiro. Diretórios e arquivos são aceitos; ausências, leituras recusadas, limites e truncamento aparecem no ledger e impedem strict. Confirme boundaries e hotspots no source; o medidor é heurístico.
+Omita scope somente para um corpus inteiramente autorizado. Métricas são estimativas. Confira os limites dos símbolos com um parser local adequado à linguagem antes de atribuir severidade. Sem parser, preserve a indicação heurística. Diretórios e arquivos são aceitos; ausências, leituras recusadas, limites e truncamento aparecem no ledger e impedem strict. Confirme boundaries e hotspots no source; o medidor é heurístico.
 
 Prism, quando no roster:
 
@@ -108,6 +109,8 @@ Consultas a registries são externas: respeite modo offline e autorização do a
 Política opcional: `.ultra-deep-audit/dependency-policy.json` no projeto ou `--policy caminho`. O relatório registra origem/hash. O arquivo da skill é exemplo neutro, não é imposto ao projeto. Imagens first-party e trilhas LTS precisam de configuração explícita; `APP_VERSION` sozinho não prova que uma imagem pode ser ignorada.
 
 ## 3. Segurança deep
+
+Nas revisões de segurança, use a [matriz de controles](references/security-controls.md) desde a definição do escopo. Relate a cobertura por componente e controle, inclusive permissões pendentes. Registre quais resultados vieram de simulação ou integração real.
 
 Use `agents/security/cartographer.md`, `hunter.md`, `refuter.md`. Cartographer enumera corpus/skip ledger e assignments component×lens; hunters declaram complete/incomplete e preservam cada saída. Não dê cobertura total a um corpus só amostrado.
 
@@ -129,9 +132,14 @@ Para a bancada, use envelope e coverage separados por agente (`lyra-coverage.jso
 
 ```bash
 node "$SKILL_ROOT/scripts/merge-findings.mjs" --dir "$OUT"
+# Depois da revisão independente de cada item aberto
+node "$SKILL_ROOT/scripts/pack-state.mjs" review-open --dir "$OUT" --id "$ID" \
+  --reviewer "$REVIEWER" --decision confirmed
 node "$SKILL_ROOT/scripts/sync-progress.mjs" --dir "$OUT" --refresh
 node "$SKILL_ROOT/scripts/pack-state.mjs" status --dir "$OUT"
 ```
+
+O revisor confere fonte, linha, contrato e impacto no snapshot atual. Use o identificador declarado de um revisor diferente do produtor. Sem verificação independente, deixe o item pendente. O comando registra a decisão fornecida e não autentica pessoas. Mudar conteúdo, commit ou snapshot exige nova conferência.
 
 Merge lê só o roster registrado; valida todas as entradas antes de publicar. Reexecução preserva resoluções/IDs e mantém achados que não reapareceram como `not_in_latest_scan`; ausência não é refutação automática. Confirme a disposição desses itens.
 
@@ -158,7 +166,7 @@ node "$SKILL_ROOT/scripts/pack-state.mjs" record --dir "$OUT" --id SEC-SEN-001 \
   --validation bug --phase green -- node --test test/auth.test.mjs
 ```
 
-`record` executa argv sem shell, captura saída/exit, snapshot e ordem; inspecione a causa de RED (falha de setup não prova defeito). Record retorna sucesso ao registrar uma execução terminada, mesmo se o comando foi RED; confira `exit_code`. Timeout/sinal/falha de spawn não viram prova.
+`record` aceita somente argumentos não sensíveis e usa um ambiente mínimo. Registra o código de saída, snapshot e ordem. Descarte de saída não protege um segredo passado na linha de comando. Use um teste hermético com asserções específicas e inspecione a causa de RED (falha de setup não prova defeito). Record retorna sucesso ao registrar uma execução terminada, mesmo se o comando foi RED; confira `exit_code`. Timeout/sinal/falha de spawn não viram prova.
 
 Revise diff, qualidade dos testes e segurança aplicável. Use agentes independentes quando disponíveis; caso contrário faça papéis inline e declare o limite. Não exija quatro workers simultâneos. Registre review com reason, findings e disposições; não aceite HIGH aberto. Docs: atualize o documento canônico afetado ou registre NOT_APPLICABLE com motivo concreto. Não crie SDD arbitrária. Use `attest --kind review|docs` conforme schema.
 
