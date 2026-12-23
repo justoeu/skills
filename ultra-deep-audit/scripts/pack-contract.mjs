@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { checkParents, selected, sourceScope } from "./source-scope.mjs";
+import { inventory } from "./source-inventory.mjs";
 export const SCHEMA = 2;
 export const hash = (value) =>
   crypto.createHash("sha256").update(value).digest("hex");
@@ -113,93 +113,49 @@ export function inside(dir, rel) {
     throw Error("artifact symlink escapes pack");
   return p;
 }
-export function snapshot(root, exclude = [], scope = null) {
+export function capture(root, exclude = [], scope = null, expected = null) {
   root = fs.realpathSync(root);
-  const roots = sourceScope(root, scope);
-  const skip = new Set([
-    ".git",
-    "node_modules",
-    "vendor",
-    ".build",
-    "dist",
-    "target",
-    "coverage",
-  ]);
-  const names = [];
-  const omitted = (rel) =>
-    exclude.some((e) => rel === e || rel.startsWith(e + "/"));
-  function walk(dir) {
-    for (const ent of fs
-      .readdirSync(dir, { withFileTypes: true })
-      .sort((a, b) => a.name.localeCompare(b.name))) {
-      const p = path.join(dir, ent.name),
-        rel = path.relative(root, p).split(path.sep).join("/");
-      if (
-        skip.has(ent.name) ||
-        omitted(rel) ||
-        !selected(rel, roots, ent.isDirectory())
-      )
-        continue;
-      if (ent.isDirectory()) walk(p);
-      else if (ent.isSymbolicLink())
-        names.push([rel, "symlink:" + fs.readlinkSync(p)]);
-      else if (ent.isFile()) names.push([rel, hash(fs.readFileSync(p))]);
-    }
-  }
-  // Respect ignored build artifacts in Git repositories while including untracked source.
-  const git = spawnSync(
-    "git",
-    ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
-    { cwd: root, encoding: "utf8" },
-  );
-  if (git.status === 0) {
-    for (const rel of [
-      ...new Set(git.stdout.split("\0").filter(Boolean)),
-    ].sort()) {
-      if (
-        !selected(rel, roots) ||
-        omitted(rel) ||
-        rel.split("/").some((x) => skip.has(x))
-      )
-        continue;
-      checkParents(root, rel);
-      const p = path.join(root, rel);
-      const st = fs.lstatSync(p, { throwIfNoEntry: false });
-      if (!st) {
-        names.push([rel, "deleted"]);
-        continue;
+  const inv = inventory(root, { scope, exclude });
+  if (!inv.report("snapshot").complete)
+    throw Error("incomplete source inventory");
+  if (expected !== null && inv.selection !== expected)
+    throw Error("source inventory changed; review scope and refresh snapshot");
+  // Derive only public identity fields from bytes already selected for the snapshot.
+  const identity = {};
+  const names = inv.files.map((file) => {
+    const bytes = inv.read(file);
+    if (["package.json", "frontend/package.json"].includes(file)) {
+      try {
+        const pkg = JSON.parse(bytes.toString("utf8"));
+        if (
+          typeof pkg.name === "string" &&
+          /^(@[a-z0-9_.-]+\/)?[a-z0-9_.-]+$/i.test(pkg.name)
+        )
+          identity.app = pkg.name.split("/").pop();
+        if (
+          typeof pkg.version === "string" &&
+          /^v?\d+\.\d+\.\d+([+.-][a-z0-9.-]+)?$/i.test(pkg.version)
+        )
+          identity.version = pkg.version;
+      } catch {
+        /* Malformed manifests are reported by stack detection. */
       }
-      if (st.isSymbolicLink())
-        names.push([rel, "symlink:" + fs.readlinkSync(p)]);
-      else if (st.isFile()) names.push([rel, hash(fs.readFileSync(p))]);
     }
-  } else {
-    if (
-      (git.error && git.error.code !== "ENOENT") ||
-      fs.existsSync(path.join(root, ".git"))
-    )
-      throw Error("cannot enumerate Git source files");
-    walk(root);
-  }
-  for (const prefix of roots) {
-    if (
-      !names.some(
-        ([rel, digest]) =>
-          digest !== "deleted" &&
-          !digest.startsWith("symlink:") &&
-          (rel === prefix || rel.startsWith(prefix + "/")),
-      )
-    )
-      throw Error("source scope contains no eligible files");
-  }
+    return [file, hash(bytes)];
+  });
   const branch =
     spawnSync("git", ["branch", "--show-current"], {
       cwd: root,
       encoding: "utf8",
     }).stdout?.trim() || "";
-  return hash(
-    JSON.stringify(roots.length ? { branch, roots, names } : { branch, names }),
-  );
+  return {
+    snapshot: hash(JSON.stringify({ branch, selection: inv.selection, names })),
+    source_selection: inv.selection,
+    source_identity: identity,
+  };
+}
+export function snapshot(root, exclude = [], scope = null) {
+  return capture(root, exclude, scope).snapshot;
 }
 export function meta(dir, required = true) {
   const file = path.join(dir, "run-meta.json");
@@ -225,6 +181,7 @@ export function saveMeta(dir, m) {
   atomic(path.join(dir, "run-meta.json"), m);
 }
 export function current(m) {
+  if (!m.source_selection) return false;
   if (m.require_review && m.head) {
     const head = spawnSync("git", ["rev-parse", "--verify", "HEAD"], {
       cwd: m.root,
@@ -232,7 +189,10 @@ export function current(m) {
     });
     if (head.status !== 0 || head.stdout.trim() !== m.head) return false;
   }
-  return snapshot(m.root, m.excludes || [], m.scope) === m.snapshot;
+  return (
+    capture(m.root, m.excludes || [], m.scope, m.source_selection).snapshot ===
+    m.snapshot
+  );
 }
 export function requireCurrent(dir) {
   const m = meta(dir);
@@ -493,9 +453,31 @@ export function auditState(dir, findings = []) {
       errors.push(`${rel}: ${e.message}`);
     }
   }
-  for (const rel of m.required_artifacts || []) {
+  const required = new Set(m.required_artifacts || []);
+  if (m.artifacts?.["stack.json"]) {
+    required.add("stack.json");
+    if (!bound(dir, "stack.json", m))
+      errors.push("missing/stale artifact: stack.json");
+  }
+  for (const rel of required) {
     try {
       const d = read(inside(dir, rel));
+      if (
+        ["stack.json", "deps-latest.json", "quality-metrics.json"].includes(
+          rel,
+        ) &&
+        (d.inventory?.selection !== m.source_selection ||
+          d.inventory?.complete !== true ||
+          !Array.isArray(d.inventory?.files) ||
+          !Array.isArray(d.inventory?.scope) ||
+          hash(
+            JSON.stringify([
+              d.inventory.scope,
+              d.inventory.files.map((f) => f.path),
+            ]),
+          ) !== m.source_selection)
+      )
+        errors.push("inventory missing or inconsistent: " + rel);
       if (rel === "deps-latest.json" && !dependencyCoverageValid(d, m.root))
         errors.push("dependency coverage incomplete");
       if (rel === "quality-metrics.json" && d.traversal?.complete !== true)

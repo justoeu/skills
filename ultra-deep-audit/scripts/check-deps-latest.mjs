@@ -16,9 +16,10 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import https from "node:https";
 import http from "node:http";
-import { fileURLToPath } from "node:url";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+import os from "node:os";
+import { cliInventory, inventory, isEntrypoint } from "./source-inventory.mjs";
+import { detectStack } from "./detect-stack.mjs";
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -30,7 +31,9 @@ function hasFlag(name) {
   return process.argv.includes(`--${name}`);
 }
 
-const root = path.resolve(arg("root", "."));
+const invokedDirectly = isEntrypoint(import.meta.url);
+const inv = invokedDirectly ? cliInventory() : null;
+const root = inv?.root ?? process.cwd();
 const outPath = arg("out", "");
 const findingsPath = arg("findings", "");
 const includeIndirect = hasFlag("include-indirect");
@@ -42,14 +45,14 @@ const DEPENDENCY_POLICY_FILE = explicitPolicy
   : path.join(root, ".ultra-deep-audit", "dependency-policy.json");
 
 function loadDependencyPolicy() {
-  if (!fs.existsSync(DEPENDENCY_POLICY_FILE)) {
+  if (!inv.has(DEPENDENCY_POLICY_FILE)) {
     if (explicitPolicy)
       throw Error(
         `missing explicit dependency policy: ${DEPENDENCY_POLICY_FILE}`,
       );
     return { docker: {}, release_managed_images: [] };
   }
-  const parsed = JSON.parse(fs.readFileSync(DEPENDENCY_POLICY_FILE, "utf8"));
+  const parsed = JSON.parse(inv.read(DEPENDENCY_POLICY_FILE, "utf8"));
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new Error(`${DEPENDENCY_POLICY_FILE} must contain a JSON object`);
   }
@@ -59,10 +62,18 @@ function loadDependencyPolicy() {
   };
 }
 
-const dependencyPolicy = loadDependencyPolicy();
+const dependencyPolicy = inv
+  ? loadDependencyPolicy()
+  : { docker: {}, release_managed_images: [] };
 
 const PRE_RE =
   /(?:^|[.\-+_])(alpha|beta|rc|pre|preview|dev|canary|snapshot|experimental|nightly|unstable|next)(?:[.\-+_]|$|\d)/i;
+
+function dependencyFailure(e) {
+  if (/^Docker release policy expired/.test(e?.message))
+    return "Docker release policy expired";
+  return "dependency query failed";
+}
 
 function isPrerelease(version) {
   if (!version) return true;
@@ -272,34 +283,10 @@ async function mapPool(items, limit, fn) {
   return out;
 }
 
-function walkFiles(dir, pred, acc = [], depth = 0) {
-  if (depth > 6) return acc;
-  let entries;
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return acc;
-  }
-  for (const ent of entries) {
-    const name = ent.name;
-    if (
-      name === "node_modules" ||
-      name === ".git" ||
-      name === "vendor" ||
-      name === "dist" ||
-      name === "build" ||
-      name === "target" ||
-      name === ".build" ||
-      name === "coverage" ||
-      name === "__pycache__"
-    ) {
-      continue;
-    }
-    const p = path.join(dir, name);
-    if (ent.isDirectory()) walkFiles(p, pred, acc, depth + 1);
-    else if (pred(name, p)) acc.push(p);
-  }
-  return acc;
+function walkFiles(dir, pred) {
+  return inv.files
+    .map((rel) => path.join(dir, rel))
+    .filter((p) => pred(path.basename(p), p));
 }
 
 // ── npm ─────────────────────────────────────────────────────────────
@@ -312,55 +299,15 @@ function parseJsonLoose(text) {
   return JSON.parse(noTrail);
 }
 
-function loadNpmLockMaps(dir) {
+function loadNpmLockMaps(dir, inv) {
   /** @type {Map<string, string>} name -> version */
   const map = new Map();
 
-  // 1) node_modules/<pkg>/package.json (most accurate installed)
-  const nm = path.join(dir, "node_modules");
-  if (fs.existsSync(nm)) {
-    const readPkg = (pkgDir, name) => {
-      try {
-        const v = JSON.parse(
-          fs.readFileSync(path.join(pkgDir, "package.json"), "utf8"),
-        ).version;
-        if (v) map.set(name, stripV(v));
-      } catch {
-        /* ignore */
-      }
-    };
-    let ents = [];
-    try {
-      ents = fs.readdirSync(nm, { withFileTypes: true });
-    } catch {
-      ents = [];
-    }
-    for (const ent of ents) {
-      if (!ent.isDirectory() || ent.name === ".bin") continue;
-      if (ent.name.startsWith("@")) {
-        const scopeDir = path.join(nm, ent.name);
-        let scoped = [];
-        try {
-          scoped = fs.readdirSync(scopeDir, { withFileTypes: true });
-        } catch {
-          continue;
-        }
-        for (const s of scoped) {
-          if (!s.isDirectory()) continue;
-          const name = `${ent.name}/${s.name}`;
-          readPkg(path.join(scopeDir, s.name), name);
-        }
-      } else {
-        readPkg(path.join(nm, ent.name), ent.name);
-      }
-    }
-  }
-
-  // 2) package-lock.json (npm)
+  // Resolve installed versions only from authorized lockfiles.
   const lockNpm = path.join(dir, "package-lock.json");
-  if (fs.existsSync(lockNpm)) {
+  if (inv.has(lockNpm)) {
     try {
-      const lock = JSON.parse(fs.readFileSync(lockNpm, "utf8"));
+      const lock = JSON.parse(inv.read(lockNpm, "utf8"));
       if (lock.packages) {
         for (const [k, meta] of Object.entries(lock.packages)) {
           if (!k.startsWith("node_modules/") || !meta?.version) continue;
@@ -384,9 +331,9 @@ function loadNpmLockMaps(dir) {
 
   // 3) bun.lock — packages["name"] = ["name@version", ...]
   const bunLock = path.join(dir, "bun.lock");
-  if (fs.existsSync(bunLock)) {
+  if (inv.has(bunLock)) {
     try {
-      const lock = parseJsonLoose(fs.readFileSync(bunLock, "utf8"));
+      const lock = parseJsonLoose(inv.read(bunLock, "utf8"));
       const pkgs = lock.packages || {};
       for (const [key, val] of Object.entries(pkgs)) {
         const id = Array.isArray(val) ? val[0] : null;
@@ -408,9 +355,9 @@ function loadNpmLockMaps(dir) {
 
   // 4) pnpm-lock.yaml — importers + packages keys
   const pnpmLock = path.join(dir, "pnpm-lock.yaml");
-  if (fs.existsSync(pnpmLock)) {
+  if (inv.has(pnpmLock)) {
     try {
-      const text = fs.readFileSync(pnpmLock, "utf8");
+      const text = inv.read(pnpmLock, "utf8");
       const re = /['"]?((?:@[^'\/\s]+\/)?[^'@\s/]+)@([^'":\s,]+)/g;
       let m;
       while ((m = re.exec(text))) {
@@ -471,40 +418,10 @@ function selectNpmVersionForPolicy(
   };
 }
 
-function readNpmMinReleaseAgeDays(startDir) {
-  const rootWithSeparator = root.endsWith(path.sep)
-    ? root
-    : `${root}${path.sep}`;
-  let current = path.resolve(startDir);
-  const insideScanRoot =
-    current === root || current.startsWith(rootWithSeparator);
-  const boundary = insideScanRoot ? root : current;
-  while (true) {
-    const npmrc = path.join(current, ".npmrc");
-    if (fs.existsSync(npmrc)) {
-      const line = fs
-        .readFileSync(npmrc, "utf8")
-        .split(/\r?\n/)
-        .map((entry) => entry.replace(/\s*[#;].*$/, "").trim())
-        .find((entry) => /^min-release-age\s*=/.test(entry));
-      if (line) {
-        const days = Number(line.slice(line.indexOf("=") + 1).trim());
-        return Number.isFinite(days) && days > 0 ? days : 0;
-      }
-    }
-    if (current === boundary) break;
-    const parent = path.dirname(current);
-    if (parent === current) break;
-    current = parent;
-  }
-  return 0;
-}
-
-function collectPackageJsonDeps(pkgPath) {
-  const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+function collectPackageJsonDeps(pkgPath, minReleaseAgeDays, inv) {
+  const pkg = JSON.parse(inv.read(pkgPath, "utf8"));
   const dir = path.dirname(pkgPath);
-  const installed = loadNpmLockMaps(dir);
-  const minReleaseAgeDays = readNpmMinReleaseAgeDays(dir);
+  const installed = loadNpmLockMaps(dir, inv);
   const rows = [];
   const add = (obj, dev) => {
     if (!obj) return;
@@ -542,10 +459,19 @@ function collectPackageJsonDeps(pkgPath) {
 async function checkNpm(
   files = walkFiles(root, (n) => n === "package.json"),
   lookup = latestNpmStable,
+  minReleaseAgeDays = Number(arg("npm-min-release-age", 0)),
 ) {
+  if (!Number.isSafeInteger(minReleaseAgeDays) || minReleaseAgeDays < 0)
+    throw Error("invalid npm minimum release age");
   const all = [];
   for (const f of files) {
-    all.push(...collectPackageJsonDeps(f));
+    all.push(
+      ...collectPackageJsonDeps(
+        f,
+        minReleaseAgeDays,
+        inv || inventory(path.dirname(f)),
+      ),
+    );
   }
   return mapPool(all, concurrency, async (row) => {
     try {
@@ -575,7 +501,7 @@ async function checkNpm(
         bump: outdated ? bumpType(cur, latest) : "none",
       };
     } catch (e) {
-      return { ...row, error: String(e.message || e), outdated: false };
+      return { ...row, error: dependencyFailure(e), outdated: false };
     }
   });
 }
@@ -587,7 +513,7 @@ function findGoMods() {
 }
 
 function parseGoModDirect(modPath) {
-  const text = fs.readFileSync(modPath, "utf8");
+  const text = inv.read(modPath, "utf8");
   const directs = new Set();
   let inRequire = false;
   let inExclude = false;
@@ -622,15 +548,37 @@ function parseGoModDirect(modPath) {
 }
 
 function runGoList(modDir) {
-  const r = spawnSync("go", ["list", "-m", "-u", "-json", "all"], {
-    cwd: modDir,
-    encoding: "utf8",
-    maxBuffer: 32 * 1024 * 1024,
-    env: { ...process.env, GOTOOLCHAIN: process.env.GOTOOLCHAIN || "local" },
-  });
-  if (r.error) throw r.error;
-  if (r.status !== 0) {
-    throw new Error(r.stderr || `go list exit ${r.status}`);
+  const mod = inv.read(path.join(modDir, "go.mod"), "utf8");
+  // Local replacements would cause the Go tool to open files beyond the inventory.
+  if (/=>\s*(?:["`]|[./\\]|[A-Za-z]:)/.test(mod))
+    throw Error("local Go replacement requires separate review");
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "audit-go-"));
+  let r;
+  try {
+    fs.writeFileSync(path.join(temp, "go.mod"), mod);
+    const sums = path.join(modDir, "go.sum");
+    if (inv.has(sums))
+      fs.writeFileSync(path.join(temp, "go.sum"), inv.read(sums));
+    r = spawnSync("go", ["list", "-mod=readonly", "-m", "-u", "-json", "all"], {
+      cwd: temp,
+      encoding: "utf8",
+      timeout: 120000,
+      maxBuffer: 32 * 1024 * 1024,
+      env: {
+        PATH: process.env.PATH,
+        HOME: temp,
+        GOPATH: path.join(temp, "gopath"),
+        GOENV: "off",
+        GOWORK: "off",
+        GOTOOLCHAIN: "local",
+        GOTELEMETRY: "off",
+        GIT_TERMINAL_PROMPT: "0",
+      },
+    });
+    if (r.status !== 0 || r.error)
+      throw Error("isolated Go dependency query failed");
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
   }
   // stream of JSON objects
   const items = [];
@@ -692,7 +640,7 @@ async function checkGo() {
         ecosystem: "go",
         name: path.relative(root, modPath),
         manifest: path.relative(root, modPath),
-        error: String(e.message || e),
+        error: dependencyFailure(e),
         outdated: false,
       });
       continue;
@@ -740,7 +688,7 @@ async function checkGo() {
     } catch (e) {
       delete row._hints;
       delete row._main;
-      return { ...row, error: String(e.message || e), outdated: false };
+      return { ...row, error: dependencyFailure(e), outdated: false };
     }
   });
 }
@@ -810,7 +758,7 @@ async function checkCargo() {
   const files = walkFiles(root, (n) => n === "Cargo.toml");
   const all = [];
   for (const f of files) {
-    const deps = parseCargoTomlDeps(fs.readFileSync(f, "utf8"));
+    const deps = parseCargoTomlDeps(inv.read(f, "utf8"));
     for (const d of deps) {
       if (!includeDev && d.dev) continue;
       if (!d.current || typeof d.current !== "string") continue;
@@ -837,7 +785,7 @@ async function checkCargo() {
         bump: outdated ? bumpType(row.current, latest) : "none",
       };
     } catch (e) {
-      return { ...row, error: String(e.message || e), outdated: false };
+      return { ...row, error: dependencyFailure(e), outdated: false };
     }
   });
 }
@@ -904,7 +852,7 @@ async function checkPypi() {
   ];
   const all = [];
   for (const f of files) {
-    const text = fs.readFileSync(f, "utf8");
+    const text = inv.read(f, "utf8");
     const deps = f.endsWith(".toml")
       ? parsePyprojectDeps(text)
       : parseRequirements(text);
@@ -933,7 +881,7 @@ async function checkPypi() {
         bump: outdated ? bumpType(row.current, latest) : "none",
       };
     } catch (e) {
-      return { ...row, error: String(e.message || e), outdated: false };
+      return { ...row, error: dependencyFailure(e), outdated: false };
     }
   });
 }
@@ -1215,7 +1163,7 @@ async function latestMavenStable(groupId, artifactId) {
 async function checkMavenGradle() {
   const rows = [];
   for (const f of walkFiles(root, (n) => n === "pom.xml")) {
-    const text = fs.readFileSync(f, "utf8");
+    const text = inv.read(f, "utf8");
     const manifestRel = path.relative(root, f) || "pom.xml";
     rows.push(...parseMavenCoordsFromPom(text, manifestRel));
     rows.push(...parseMavenPropertyPins(text, manifestRel));
@@ -1224,16 +1172,11 @@ async function checkMavenGradle() {
     root,
     (n) => n === "build.gradle" || n === "build.gradle.kts",
   )) {
-    rows.push(
-      ...parseGradleDeps(fs.readFileSync(f, "utf8"), path.relative(root, f)),
-    );
+    rows.push(...parseGradleDeps(inv.read(f, "utf8"), path.relative(root, f)));
   }
   for (const f of walkFiles(root, (n) => n === "libs.versions.toml")) {
     rows.push(
-      ...parseVersionCatalog(
-        fs.readFileSync(f, "utf8"),
-        path.relative(root, f),
-      ),
+      ...parseVersionCatalog(inv.read(f, "utf8"), path.relative(root, f)),
     );
   }
   // de-dupe by name+manifest before network
@@ -1259,7 +1202,7 @@ async function checkMavenGradle() {
         bump: outdated ? bumpType(row.current, latest) : "none",
       };
     } catch (e) {
-      return { ...row, error: String(e.message || e), outdated: false };
+      return { ...row, error: dependencyFailure(e), outdated: false };
     }
   });
 }
@@ -1355,12 +1298,12 @@ async function latestGithubStableRelease(owner, repo) {
 async function checkSpm() {
   const resolvedMaps = [];
   for (const f of walkFiles(root, (n) => n === "Package.resolved")) {
-    resolvedMaps.push(parsePackageResolved(fs.readFileSync(f, "utf8")));
+    resolvedMaps.push(parsePackageResolved(inv.read(f, "utf8")));
   }
   const rows = [];
   for (const f of walkFiles(root, (n) => n === "Package.swift")) {
     const parsed = parsePackageSwift(
-      fs.readFileSync(f, "utf8"),
+      inv.read(f, "utf8"),
       path.relative(root, f) || "Package.swift",
     );
     for (const r of parsed) {
@@ -1395,7 +1338,7 @@ async function checkSpm() {
         bump: outdated ? bumpType(row.current, latest) : "none",
       };
     } catch (e) {
-      return { ...row, error: String(e.message || e), outdated: false };
+      return { ...row, error: dependencyFailure(e), outdated: false };
     }
   });
 }
@@ -1415,7 +1358,7 @@ async function checkComposer() {
   for (const f of files) {
     let pkg;
     try {
-      pkg = JSON.parse(fs.readFileSync(f, "utf8"));
+      pkg = JSON.parse(inv.read(f, "utf8"));
     } catch {
       continue;
     }
@@ -1451,7 +1394,7 @@ async function checkComposer() {
         bump: outdated ? bumpType(row.current, latest) : "none",
       };
     } catch (e) {
-      return { ...row, error: String(e.message || e), outdated: false };
+      return { ...row, error: dependencyFailure(e), outdated: false };
     }
   });
 }
@@ -1498,10 +1441,7 @@ async function checkRubygems() {
   const all = [];
   for (const f of files) {
     all.push(
-      ...parseGemfile(
-        fs.readFileSync(f, "utf8"),
-        path.relative(root, f) || "Gemfile",
-      ),
+      ...parseGemfile(inv.read(f, "utf8"), path.relative(root, f) || "Gemfile"),
     );
   }
   return mapPool(all, concurrency, async (row) => {
@@ -1517,7 +1457,7 @@ async function checkRubygems() {
         bump: outdated ? bumpType(row.current, latest) : "none",
       };
     } catch (e) {
-      return { ...row, error: String(e.message || e), outdated: false };
+      return { ...row, error: dependencyFailure(e), outdated: false };
     }
   });
 }
@@ -1555,26 +1495,10 @@ const FLOATING_TAGS = new Set([
 ]);
 
 function expandComposeEnv(value) {
-  // ${VAR:-default} | ${VAR-default} | $VAR | ${VAR}
+  // Only inspect checked-in defaults. Never expand variables from the operator's environment.
   return String(value).replace(
-    /\$\{([^}]+)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g,
-    (_, braced, bare) => {
-      if (bare) return process.env[bare] ?? "";
-      const body = braced;
-      let name = body;
-      let def = "";
-      let hasDefault = false;
-      const m = body.match(/^([A-Za-z_][A-Za-z0-9_]*)(:-|-)([\s\S]*)$/);
-      if (m) {
-        name = m[1];
-        hasDefault = true;
-        def = m[3];
-      }
-      const env = process.env[name];
-      if (env != null && env !== "") return env;
-      if (hasDefault) return def;
-      return "";
-    },
+    /\$\{[A-Za-z_][A-Za-z0-9_]*:?-([^{}]*)\}/g,
+    "$1",
   );
 }
 
@@ -1989,7 +1913,7 @@ function collectComposeImageRows() {
   });
   const rows = [];
   for (const f of files) {
-    const text = fs.readFileSync(f, "utf8");
+    const text = inv.read(f, "utf8");
     const rel = path.relative(root, f) || path.basename(f);
     // image: value  (ignore comments)
     const lines = text.split(/\r?\n/);
@@ -2018,7 +1942,7 @@ function collectComposeImageRows() {
         });
         continue;
       }
-      if (!expanded || expanded.includes("${")) {
+      if (!expanded || expanded.includes("$")) {
         rows.push({
           ecosystem: "docker",
           name: rawExpr,
@@ -2052,7 +1976,7 @@ function collectComposeImageRows() {
     if (typeof entry === "string" || !entry.dockerfile || !entry.source_image)
       continue;
     const dockerfile = path.join(root, entry.dockerfile);
-    if (!fs.existsSync(dockerfile)) {
+    if (!inv.has(dockerfile)) {
       rows.push({
         ecosystem: "docker",
         name: entry.source_image,
@@ -2063,7 +1987,7 @@ function collectComposeImageRows() {
       });
       continue;
     }
-    const text = fs.readFileSync(dockerfile, "utf8");
+    const text = inv.read(dockerfile, "utf8");
     const sourceLine = text.split(/\r?\n/).find((line) => {
       const match = line.match(/^FROM\s+(\S+)/i);
       return match && parseImageRef(match[1])?.name === entry.source_image;
@@ -2211,29 +2135,11 @@ async function checkDockerCompose() {
       return {
         ...rest,
         name: row.ref?.display?.split(":")[0] || row.name,
-        error: String(e.message || e),
+        error: dependencyFailure(e),
         outdated: false,
       };
     }
   });
-}
-
-// ── stack snapshot (delegates to detect-stack.mjs) ──────────────────
-
-function detectStackInline() {
-  const script = path.join(__dirname, "detect-stack.mjs");
-  const r = spawnSync(process.execPath, [script, "--root", root], {
-    encoding: "utf8",
-    maxBuffer: 4 * 1024 * 1024,
-  });
-  if (r.status === 0 && r.stdout) {
-    try {
-      return JSON.parse(r.stdout);
-    } catch {
-      /* fall through */
-    }
-  }
-  return { root, languages: [], frameworks: [], ecosystems: [], manifests: [] };
 }
 
 // ── findings + update map ───────────────────────────────────────────
@@ -2575,7 +2481,10 @@ function buildBatches(suggestions, stack) {
 async function main() {
   const packages = [];
   const errors = [];
-  const stack = detectStackInline();
+  const stack = detectStack(inv);
+  inv.processed.clear();
+  if (!stack.inventory.complete)
+    errors.push({ ecosystem: "stack", error: "incomplete stack inventory" });
 
   const runners = [
     ["npm", checkNpm],
@@ -2594,7 +2503,7 @@ async function main() {
       const rows = await fn();
       packages.push(...rows);
     } catch (e) {
-      errors.push({ ecosystem: eco, error: String(e.message || e) });
+      errors.push({ ecosystem: eco, error: "dependency query failed" });
     }
   }
 
@@ -2612,18 +2521,19 @@ async function main() {
   const checked = uniq.filter((p) => !p.error && !p.skipped);
   const update_map = buildUpdateMap(uniq, stack);
 
+  if (inv.has(DEPENDENCY_POLICY_FILE))
+    inv.processed.add(path.relative(root, DEPENDENCY_POLICY_FILE));
   const report = {
     generated_at: new Date().toISOString(),
     root,
     stack,
+    inventory: inv.report("dependencies"),
     policy: {
-      source: fs.existsSync(DEPENDENCY_POLICY_FILE)
-        ? DEPENDENCY_POLICY_FILE
-        : null,
-      sha256: fs.existsSync(DEPENDENCY_POLICY_FILE)
+      source: inv.has(DEPENDENCY_POLICY_FILE) ? DEPENDENCY_POLICY_FILE : null,
+      sha256: inv.has(DEPENDENCY_POLICY_FILE)
         ? crypto
             .createHash("sha256")
-            .update(fs.readFileSync(DEPENDENCY_POLICY_FILE))
+            .update(inv.read(DEPENDENCY_POLICY_FILE))
             .digest("hex")
         : null,
       stable_only: true,
@@ -2701,12 +2611,9 @@ export {
 };
 
 // Only run the scan when invoked as a CLI — the parsers above are unit-tested by import.
-const invokedDirectly =
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (invokedDirectly) {
   main().catch((e) => {
-    console.error(e);
+    console.error(e.message);
     process.exit(1);
   });
 }

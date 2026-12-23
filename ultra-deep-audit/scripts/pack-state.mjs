@@ -10,7 +10,7 @@ import {
   read,
   atomic,
   inside,
-  snapshot,
+  capture,
   meta,
   saveMeta,
   requireCurrent,
@@ -30,6 +30,11 @@ const arg = (n, d) => {
 const action = process.argv[2],
   dir = arg("dir");
 try {
+  if (
+    options.includes("--selection") &&
+    !/^[a-f0-9]{64}$/.test(arg("selection", ""))
+  )
+    throw Error("invalid inventory selection");
   if (action === "init") {
     const root = fs.realpathSync(arg("root", ".")),
       base = path.resolve(
@@ -108,14 +113,14 @@ try {
     const scope = arg("scope", null);
     if (process.argv.includes("--scope") && (!scope || scope.startsWith("--")))
       throw Error("missing source scope");
-    const digest = snapshot(root, excludes, scope);
+    const digest = capture(root, excludes, scope, arg("selection", null));
     fs.mkdirSync(out, { recursive: true });
     saveMeta(out, {
       schema_version: SCHEMA,
       run_id,
       root,
       excludes,
-      snapshot: digest,
+      ...digest,
       head: git(["rev-parse", "HEAD"]),
       branch: git(["branch", "--show-current"]),
       mode,
@@ -137,7 +142,10 @@ try {
     if (!["status", "candidate-hash"].includes(action)) processLock(dir);
     let m = meta(dir);
     if (action === "snapshot") {
-      m.snapshot = snapshot(m.root, m.excludes, m.scope);
+      Object.assign(
+        m,
+        capture(m.root, m.excludes, m.scope, arg("selection", null)),
+      );
       m.head =
         spawnSync("git", ["rev-parse", "HEAD"], {
           cwd: m.root,

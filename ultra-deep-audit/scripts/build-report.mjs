@@ -77,84 +77,6 @@ function sh(cmd, cwd) {
   }
 }
 
-function detectAppName(root) {
-  const pkg = loadJson(path.join(root, "package.json"));
-  if (pkg?.name) return String(pkg.name).replace(/^@[^/]+\//, "");
-  for (const rel of [
-    "Package.swift",
-    "Bundler.toml",
-    "pyproject.toml",
-    "Cargo.toml",
-    "go.mod",
-    "pom.xml",
-    "settings.gradle",
-    "settings.gradle.kts",
-    "Makefile",
-  ]) {
-    const p = path.join(root, rel);
-    if (!fs.existsSync(p)) continue;
-    if (rel === "go.mod") {
-      const m = fs.readFileSync(p, "utf8").match(/^module\s+(\S+)/m);
-      if (m) return m[1].split("/").pop();
-    }
-    if (
-      rel === "Cargo.toml" ||
-      rel === "pyproject.toml" ||
-      rel === "Bundler.toml"
-    ) {
-      const m = fs
-        .readFileSync(p, "utf8")
-        .match(/^\s*name\s*=\s*["']([^"']+)["']/m);
-      if (m) return m[1];
-    }
-    if (rel === "Package.swift") {
-      const m = fs.readFileSync(p, "utf8").match(/name:\s*"([^"]+)"/);
-      if (m) return m[1];
-    }
-    if (rel === "Makefile") {
-      const m =
-        fs.readFileSync(p, "utf8").match(/^PROJECT\s*[?:]?=\s*(\S+)/m) ||
-        fs.readFileSync(p, "utf8").match(/^APP_NAME\s*[?:]?=\s*(\S+)/m) ||
-        fs.readFileSync(p, "utf8").match(/^NAME\s*[?:]?=\s*(\S+)/m);
-      if (m) return m[1];
-    }
-  }
-  return path.basename(path.resolve(root));
-}
-
-function detectVersion(root, meta = {}) {
-  if (meta.version || meta.app_version)
-    return String(meta.version || meta.app_version);
-  for (const rel of [
-    ".env",
-    ".env.example",
-    "Makefile",
-    "docker-compose.yml",
-    "docker-compose.app.yml",
-  ]) {
-    const p = path.join(root, rel);
-    if (!fs.existsSync(p)) continue;
-    const t = fs.readFileSync(p, "utf8");
-    const m =
-      t.match(/^\s*APP_VERSION\s*=\s*["']?([^\s"']+)/m) ||
-      t.match(/APP_VERSION:-\s*([^\s}]+)/) ||
-      t.match(/^\s*VERSION\s*[?:]?=\s*(\S+)/m);
-    if (m?.[1] && m[1] !== "latest") return m[1].replace(/^v/, "");
-  }
-  const tag = sh("git describe --tags --abbrev=0", root);
-  if (tag) return tag.replace(/^v/, "");
-  const pom = path.join(root, "backend/pom.xml");
-  if (fs.existsSync(pom)) {
-    const m = fs.readFileSync(pom, "utf8").match(/<version>([^<]+)<\/version>/);
-    if (m) return m[1];
-  }
-  const pkg =
-    loadJson(path.join(root, "frontend/package.json")) ||
-    loadJson(path.join(root, "package.json"));
-  if (pkg?.version) return String(pkg.version);
-  return "unknown";
-}
-
 // Auto-discover deps-latest.json / stack.json / run-meta.json next to FINDINGS
 const depsDoc =
   loadJson(depsPath) ||
@@ -180,13 +102,7 @@ const repoRoot = path.resolve(
     metaDoc.repo_root ||
     path.join(findingsDir, "../../.."),
 );
-// Prefer explicit cwd if it looks like a git root when default walk-up is wrong
-const gitRoot =
-  sh("git rev-parse --show-toplevel", process.cwd()) ||
-  sh("git rev-parse --show-toplevel", repoRoot);
-const resolveRoot =
-  gitRoot ||
-  (fs.existsSync(path.join(process.cwd(), ".git")) ? process.cwd() : repoRoot);
+const resolveRoot = repoRoot;
 
 const appName =
   appArg ||
@@ -194,9 +110,8 @@ const appName =
   metaDoc.app_name ||
   metaDoc.project ||
   metaDoc.project_name ||
-  (metaDoc.scope
-    ? path.basename(metaDoc.root || resolveRoot)
-    : detectAppName(resolveRoot)) ||
+  metaDoc.source_identity?.app ||
+  path.basename(metaDoc.root || resolveRoot) ||
   "unknown-app";
 
 const branchName =
@@ -215,9 +130,10 @@ const headSha =
 
 const appVersion =
   versionArg ||
-  (metaDoc.scope
-    ? metaDoc.version || "unknown"
-    : detectVersion(resolveRoot, metaDoc));
+  metaDoc.version ||
+  metaDoc.app_version ||
+  metaDoc.source_identity?.version ||
+  "unknown";
 
 const runMeta = {
   ...metaDoc,

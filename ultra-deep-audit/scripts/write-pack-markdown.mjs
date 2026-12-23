@@ -39,64 +39,6 @@ function loadJson(p) {
   }
 }
 
-function detectAppName(root) {
-  const pkg = loadJson(path.join(root, "package.json"));
-  if (pkg?.name) return String(pkg.name).replace(/^@[^/]+\//, "");
-  for (const rel of ["backend/pom.xml", "pom.xml", "Makefile", "go.mod"]) {
-    const p = path.join(root, rel);
-    if (!fs.existsSync(p)) continue;
-    const t = fs.readFileSync(p, "utf8");
-    if (rel.endsWith("pom.xml")) {
-      const m = t.match(/<artifactId>([^<]+)<\/artifactId>/);
-      if (m) return m[1];
-    }
-    if (rel === "go.mod") {
-      const m = t.match(/^module\s+(\S+)/m);
-      if (m) return m[1].split("/").pop();
-    }
-    if (rel === "Makefile") {
-      const m = t.match(/^(?:PROJECT|APP_NAME|NAME)\s*[?:]?=\s*(\S+)/m);
-      if (m) return m[1];
-    }
-  }
-  return path.basename(path.resolve(root));
-}
-
-/** Prefer deploy/release version over library module versions. */
-function detectVersion(root, meta = {}) {
-  if (meta.version || meta.app_version)
-    return String(meta.version || meta.app_version);
-  for (const rel of [
-    ".env",
-    ".env.example",
-    "Makefile",
-    "docker-compose.yml",
-    "docker-compose.app.yml",
-  ]) {
-    const p = path.join(root, rel);
-    if (!fs.existsSync(p)) continue;
-    const t = fs.readFileSync(p, "utf8");
-    const m =
-      t.match(/^\s*APP_VERSION\s*=\s*["']?([^\s"']+)/m) ||
-      t.match(/APP_VERSION:-\s*([^\s}]+)/) ||
-      t.match(/^\s*VERSION\s*[?:]?=\s*(\S+)/m);
-    if (m && m[1] && m[1] !== "latest") return m[1].replace(/^v/, "");
-  }
-  const tag = sh("git describe --tags --abbrev=0", root);
-  if (tag) return tag.replace(/^v/, "");
-  const pom = path.join(root, "backend/pom.xml");
-  if (fs.existsSync(pom)) {
-    const t = fs.readFileSync(pom, "utf8");
-    const m = t.match(/<version>([^<]+)<\/version>/);
-    if (m) return m[1];
-  }
-  const pkg =
-    loadJson(path.join(root, "frontend/package.json")) ||
-    loadJson(path.join(root, "package.json"));
-  if (pkg?.version) return String(pkg.version);
-  return "unknown";
-}
-
 function countBy(arr, keyFn) {
   const m = {};
   for (const x of arr) {
@@ -156,7 +98,8 @@ const appName =
   arg("app") ||
   meta.app ||
   meta.app_name ||
-  (meta.scope ? path.basename(meta.root || gitRoot) : detectAppName(gitRoot));
+  meta.source_identity?.app ||
+  path.basename(meta.root || gitRoot);
 const branchName =
   arg("branch") ||
   meta.branch ||
@@ -169,7 +112,10 @@ if (!headSha || headSha === "HEAD" || headSha === "head") {
 }
 const version =
   arg("version") ||
-  (meta.scope ? meta.version || "unknown" : detectVersion(gitRoot, meta));
+  meta.version ||
+  meta.app_version ||
+  meta.source_identity?.version ||
+  "unknown";
 const runMode = meta.mode || "full";
 const depth = meta.depth || (runMode === "full" ? "deep" : "fast");
 const effort = meta.effort || (depth === "deep" ? "max" : "n/a");

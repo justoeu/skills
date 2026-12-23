@@ -6,7 +6,7 @@ description: >
   com revisão registrada; produz findings, roadmap, tasks e HTML. Auditoria
   e implementação têm conclusões separadas. Fixes só quando autorizados.
 metadata:
-  version: 2.1.0
+  version: 3.0.0
 ---
 
 # Ultra-Deep Audit
@@ -23,7 +23,7 @@ O protocolo e os arquivos são **schema 2**, incompatíveis com atestação auto
 - Auditoria é read-only no produto. Escreva apenas o pack. Entregue achados e ofereça implementação; não faça bump, PR, envio ou instalação por consequência de um pedido de auditoria.
 - Fixes autorizados usam `intent=fix`. Um audit concluído pode ter findings OPEN; implementação verificada exige disposições e provas. Não esconda resíduos aceitos como correções feitas.
 - Antes de abrir arquivos ou criar o snapshot, confira a política local e selecione por nome os caminhos autorizados. Não copie segredos, fragmentos, dados pessoais nem saídas brutas para evidências. Descarte o campo inteiro. Não execute exploit, chame provedor para validar chave ou acesse produção.
-- Passe o mesmo `--scope` a init, detect-stack e measure-quality. Prefira uma cópia temporária só com os arquivos autorizados quando houver restrições adicionais. O filtro não isola subprocessos, Git, agentes ou o verificador de dependências. Nesses casos, só execute ferramentas na cópia permitida e registre a cobertura parcial.
+- Confira os nomes com `source-inventory.mjs` antes de ler o corpus. Use `--scope` para selecionar somente caminhos permitidos. Reaproveite a seleção com `--dir "$OUT"` nos três coletores. Para restrições adicionais use uma cópia autorizada. O filtro não isola agentes ou comandos de terceiros. Registre qualquer cobertura parcial.
 
 ## Roster e prompts
 
@@ -59,9 +59,13 @@ Ownership: cada sintoma fica com seu especialista. Sentinel com `SURFACE_BENCH=o
 `SKILL_ROOT` é o diretório desta skill. Não suponha `.claude` ou `.agents` no projeto. Materialize o roster completo antes de iniciar; cada saída esperada é um arquivo. Se Prism roda, inclua também `agent-prism-freshness.json`.
 
 ```bash
-OUT=$(node "$SKILL_ROOT/scripts/pack-state.mjs" init --root . \
+# Exemplo com uma pasta permitida. Confira a lista antes de usar seu identificador.
+node "$SKILL_ROOT/scripts/source-inventory.mjs" --root . --scope src
+OUT=$(node "$SKILL_ROOT/scripts/pack-state.mjs" init --root . --scope src --selection "$SELECTION" \
   --mode delta --intent audit --require-review --agents agent-atlas.json,agent-prism.json,agent-prism-freshness.json)
 ```
+
+Defina `SELECTION` com o campo `selection` do inventário conferido. Ajuste a pasta de exemplo e o roster ao projeto. Omita `--scope` nos dois comandos somente se todo o corpus for autorizado. Para incluir automação oculta, indique a pasta explicitamente. Use uma nova execução para pacotes anteriores à versão 3.0.0 ou para ampliar o escopo.
 
 Publishers usam lock exclusivo; concorrência retorna erro explícito para repetir após a operação atual. Se um processo morrer sem liberar `.pack.lock`, pare outros writers, confira o PID registrado e arquive/remova o lock somente depois de confirmar que o dono morreu; não há remoção por timeout. Filhos de sync herdam o lock, outros processos não.
 
@@ -70,7 +74,7 @@ Cada init gera timestamp + identificador único, mesmo no mesmo dia. Não reutil
 Guarde `$OUT` para retomada. Leia run-meta, `pack-state status` e tentativas anteriores; não escolha a pasta só pela data. `status` calcula o estado atual, não confia no HTML antigo. Uma nova auditoria deve usar novo init.
 
 ```bash
-node "$SKILL_ROOT/scripts/detect-stack.mjs" --root . > "$OUT/stack.json"
+node "$SKILL_ROOT/scripts/detect-stack.mjs" --dir "$OUT" > "$OUT/stack.json"
 node "$SKILL_ROOT/scripts/pack-state.mjs" bind --dir "$OUT" --file stack.json
 ```
 
@@ -89,22 +93,24 @@ Bind registra bytes + run + snapshot; não executa o agente. Nunca bind de saíd
 Quality Guild usa código antes do julgamento:
 
 ```bash
-node "$SKILL_ROOT/scripts/measure-quality.mjs" --root . --scope src --strict --out "$OUT/quality-metrics.json"
+node "$SKILL_ROOT/scripts/measure-quality.mjs" --dir "$OUT" --strict --out "$OUT/quality-metrics.json"
 node "$SKILL_ROOT/scripts/pack-state.mjs" bind --dir "$OUT" --file quality-metrics.json
 ```
 
-Omita scope somente para um corpus inteiramente autorizado. Métricas são estimativas. Confira os limites dos símbolos com um parser local adequado à linguagem antes de atribuir severidade. Sem parser, preserve a indicação heurística. Diretórios e arquivos são aceitos; ausências, leituras recusadas, limites e truncamento aparecem no ledger e impedem strict. Confirme boundaries e hotspots no source; o medidor é heurístico.
+Confira `symbol_boundaries` em `quality-metrics.json`. Go usa `go/parser`, JavaScript e TypeScript usam o compilador TypeScript da skill, Python usa `ast`. Quando faltar o parser ou houver erro sintático, a entrada indica `heuristic` e o motivo. Confirme o trecho antes de elevar a severidade. Complexidade, aninhamento e duplicação continuam estimativas. O modo `--strict` rejeita inventários incompletos.
 
 Prism, quando no roster:
 
 ```bash
-node "$SKILL_ROOT/scripts/check-deps-latest.mjs" --root . \
+node "$SKILL_ROOT/scripts/check-deps-latest.mjs" --dir "$OUT" \
   --out "$OUT/deps-latest.json" --findings "$OUT/agent-prism-freshness.json"
 node "$SKILL_ROOT/scripts/pack-state.mjs" bind --dir "$OUT" --file deps-latest.json
 node "$SKILL_ROOT/scripts/pack-state.mjs" bind --dir "$OUT" --file agent-prism-freshness.json
 ```
 
 Consultas a registries são externas: respeite modo offline e autorização do ambiente; indisponibilidade é cobertura incompleta, nunca “todas atualizadas”. O helper informa erros com exit não zero; erro/skip segue visível no JSON, markdown e HTML. Não tente resolver falta de rede instalando ferramentas sem necessidade. CVEs exigem affected range confirmado, sem versões inventadas.
+
+O coletor usa os lockfiles selecionados. Informe a política de idade com `--npm-min-release-age DIAS`. Não são lidos `.npmrc`, `.env` nem módulos instalados do projeto. Imagens usam apenas valores literais e defaults versionados. Módulos Go com substituições locais exigem revisão separada.
 
 Política opcional: `.ultra-deep-audit/dependency-policy.json` no projeto ou `--policy caminho`. O relatório registra origem/hash. O arquivo da skill é exemplo neutro, não é imposto ao projeto. Imagens first-party e trilhas LTS precisam de configuração explícita; `APP_VERSION` sozinho não prova que uma imagem pode ser ignorada.
 
@@ -179,6 +185,8 @@ node "$SKILL_ROOT/scripts/sync-progress.mjs" --dir "$OUT" --done SEC-SEN-001 --n
 `--done` exige execução, review/docs e auditoria atual completa; `--test` legado é apenas nota, não prova. `--open ID` restaura o bloqueio original. `--accept ID --note razão` é disposição explícita para risco aceito, não correção; use somente quando autorizada. Alterar código ou logs invalida o selo até novas provas. Atestações locais não são assinaturas nem demonstram independência humana: são evidência rastreável do trabalho feito.
 
 ## Testes do instrumento
+
+Na instalação da skill, prepare o compilador fixado com `npm ci --ignore-scripts --no-audit --no-fund` no diretório da própria skill. As provas dos três parsers também exigem Go e Python 3.8 ou posterior. Não instale ferramentas no projeto auditado.
 
 `node --test "$SKILL_ROOT/scripts/tests/"*.test.mjs` roda fixtures locais, sem registries/live apps. Integrações preservadas do projeto original exigem `ULTRA_PROJECT_ROOT=/caminho` explícito; sem isso aparecem **SKIP**, não PASS. Não habilite esse opt-in sem inspecionar scripts do projeto alvo. O forward test usa Git/Node em diretório temporário, valida fechamento/remerge/reopen/segunda run e remove a fixture.
 

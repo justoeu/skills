@@ -68,77 +68,6 @@ function loadJson(p) {
   }
 }
 
-function detectAppName(root) {
-  try {
-    const pkg = loadJson(path.join(root, "package.json"));
-    if (pkg?.name) return String(pkg.name).replace(/^@[^/]+\//, "");
-  } catch {
-    /* */
-  }
-  for (const rel of [
-    "Package.swift",
-    "Bundler.toml",
-    "Cargo.toml",
-    "go.mod",
-    "Makefile",
-  ]) {
-    const p = path.join(root, rel);
-    if (!fs.existsSync(p)) continue;
-    const t = fs.readFileSync(p, "utf8");
-    if (rel === "go.mod") {
-      const m = t.match(/^module\s+(\S+)/m);
-      if (m) return m[1].split("/").pop();
-    }
-    if (rel === "Package.swift") {
-      const m = t.match(/name:\s*"([^"]+)"/);
-      if (m) return m[1];
-    }
-    if (rel === "Cargo.toml" || rel === "Bundler.toml") {
-      const m = t.match(/^\s*name\s*=\s*["']([^"']+)["']/m);
-      if (m) return m[1];
-    }
-    if (rel === "Makefile") {
-      const m = t.match(/^(?:PROJECT|APP_NAME|NAME)\s*[?:]?=\s*(\S+)/m);
-      if (m) return m[1];
-    }
-  }
-  return path.basename(path.resolve(root));
-}
-
-/** Prefer deploy/release version (APP_VERSION / git tag) over module versions. */
-function detectVersion(root, meta = {}) {
-  if (meta.version || meta.app_version)
-    return String(meta.version || meta.app_version);
-  for (const rel of [
-    ".env",
-    ".env.example",
-    "Makefile",
-    "docker-compose.yml",
-    "docker-compose.app.yml",
-  ]) {
-    const p = path.join(root, rel);
-    if (!fs.existsSync(p)) continue;
-    const t = fs.readFileSync(p, "utf8");
-    const m =
-      t.match(/^\s*APP_VERSION\s*=\s*["']?([^\s"']+)/m) ||
-      t.match(/APP_VERSION:-\s*([^\s}]+)/) ||
-      t.match(/^\s*VERSION\s*[?:]?=\s*(\S+)/m);
-    if (m?.[1] && m[1] !== "latest") return m[1].replace(/^v/, "");
-  }
-  const tag = sh("git describe --tags --abbrev=0", root);
-  if (tag) return tag.replace(/^v/, "");
-  const pom = path.join(root, "backend/pom.xml");
-  if (fs.existsSync(pom)) {
-    const m = fs.readFileSync(pom, "utf8").match(/<version>([^<]+)<\/version>/);
-    if (m) return m[1];
-  }
-  const pkg =
-    loadJson(path.join(root, "frontend/package.json")) ||
-    loadJson(path.join(root, "package.json"));
-  if (pkg?.version) return String(pkg.version);
-  return "unknown";
-}
-
 const dir = arg("dir");
 if (!dir) {
   console.error(
@@ -295,16 +224,16 @@ const byPrio = { P0: [], P1: [], P2: [], P3: [] };
 for (const f of findings) byPrio[prioOf(f)].push(f);
 
 // Resolve app + branch (CLI > run-meta > git/manifests)
-const gitRoot = sh("git rev-parse --show-toplevel") || process.cwd();
 const prevMeta = loadJson(metaPath) || {};
+const gitRoot =
+  prevMeta.root || sh("git rev-parse --show-toplevel") || process.cwd();
 const appName =
   arg("app") ||
   prevMeta.app ||
   prevMeta.app_name ||
   prevMeta.project ||
-  (prevMeta.scope
-    ? path.basename(prevMeta.root || gitRoot)
-    : detectAppName(gitRoot));
+  prevMeta.source_identity?.app ||
+  path.basename(prevMeta.root || gitRoot);
 const branchName =
   arg("branch") ||
   prevMeta.branch ||
@@ -317,9 +246,10 @@ if (!headSha || headSha === "HEAD" || headSha === "head") {
 }
 const appVersion =
   arg("version") ||
-  (prevMeta.scope
-    ? prevMeta.version || "unknown"
-    : detectVersion(gitRoot, prevMeta));
+  prevMeta.version ||
+  prevMeta.app_version ||
+  prevMeta.source_identity?.version ||
+  "unknown";
 const runMode = prevMeta.mode || arg("mode", "full");
 const runMeta = {
   ...prevMeta,

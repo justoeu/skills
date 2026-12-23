@@ -1,0 +1,7 @@
+{
+  "name": "ultra-deep-audit-tools",
+  "private": true,
+  "dependencies": {
+    "typescript": "6.0.3"
+  }
+}

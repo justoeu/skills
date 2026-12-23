@@ -8,7 +8,7 @@
  *     [--max-depth 32]        # directory recursion cap
  *     [--strict]              # exit non-zero if the traversal was incomplete
  *
- * Heuristic (not a full language parser):
+ * Parser-backed symbol boundaries and heuristic metrics:
  *  - CC ≈ 1 + decision keywords / operators in function-ish blocks
  *  - nesting max from brace/indent approximation
  *  - T1 clones via normalized line shingles (8-line windows)
@@ -18,7 +18,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import { checkParents, protectedName, sourceScope } from "./source-scope.mjs";
+import { cliInventory } from "./source-inventory.mjs";
+import { symbolReader } from "./parsers/symbols.mjs";
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -26,54 +27,11 @@ function arg(name, fallback) {
   return process.argv[i + 1] ?? fallback;
 }
 
-const root = path.resolve(arg("root", "."));
+const inv = cliInventory();
+const { root, traversal } = inv;
 const outPath = arg("out", "");
-const scopeArg = arg("scope", null);
-if (
-  process.argv.includes("--scope") &&
-  (!scopeArg || scopeArg.startsWith("--"))
-)
-  throw Error("missing source scope");
 const topN = Number(arg("top", "40")) || 40;
-// TOOL-ORC-002: the cap used to be a hardcoded 8, which silently swallowed
-// backend/src/main/java/com/appgp/backend/<layer>/<pkg>/ (depth 9) — i.e. the whole
-// Java side of a Spring repo — and reported nothing about it.
-const maxDepth = Math.max(1, Number(arg("max-depth", "32")) || 32);
 const strict = process.argv.includes("--strict");
-
-/** Ledger of everything the walk refused to enter. Never let a skip be silent. */
-const traversal = {
-  max_depth: maxDepth,
-  deepest_dir_depth: 0,
-  truncated_dirs: [],
-  skipped_dirs: [],
-  unreadable_dirs: [],
-  unreadable_files: [],
-  invalid_scopes: [],
-};
-
-const SKIP_DIR = new Set([
-  "node_modules",
-  ".git",
-  "vendor",
-  ".build",
-  "build",
-  "dist",
-  "target",
-  "coverage",
-  "__pycache__",
-  ".gradle",
-  ".idea",
-  "Pods",
-  "DerivedData",
-  "graphify-out",
-  "Docs",
-  "docs",
-  ".venv",
-  "venv",
-  "bin",
-  "obj",
-]);
 
 const EXT = new Set([
   ".swift",
@@ -83,6 +41,8 @@ const EXT = new Set([
   ".cjs",
   ".ts",
   ".tsx",
+  ".mts",
+  ".cts",
   ".jsx",
   ".java",
   ".kt",
@@ -102,49 +62,6 @@ const DECISION_RE =
 
 const FN_START_RE =
   /^\s*(?:(?:public|private|internal|protected|open|override|static|final|async|export|default|fun|func|fn|function|def|void|int|string|bool|class|struct|actor)\s+)*[\w$<>\[\],\s]+\s+([\w$]+)\s*\([^;]*$|^\s*(?:export\s+)?(?:async\s+)?function\s+([\w$]+)|^\s*(?:export\s+)?const\s+([\w$]+)\s*=\s*(?:async\s*)?\(|^\s*func\s+([\w$]+)|^\s*fun\s+([\w$]+)|^\s*def\s+([\w$]+)|^\s*fn\s+([\w$]+)/;
-
-function walk(dir, files, depth = 0) {
-  if (depth > traversal.deepest_dir_depth) traversal.deepest_dir_depth = depth;
-  if (depth > maxDepth) {
-    traversal.truncated_dirs.push(rel(dir));
-    return;
-  }
-  let entries;
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch (e) {
-    traversal.unreadable_dirs.push({
-      path: rel(dir),
-      error: String(e.code || e.message || e),
-    });
-    return;
-  }
-  for (const ent of entries) {
-    const p = path.join(dir, ent.name);
-    if (
-      SKIP_DIR.has(ent.name) ||
-      ent.name.startsWith(".") ||
-      protectedName(ent.name) ||
-      ent.isSymbolicLink()
-    ) {
-      // Symlinked directories report isDirectory() === false, so they are never
-      // traversed and the walk cannot cycle — the cap is a guardrail, not a filter.
-      if (ent.isDirectory()) {
-        traversal.skipped_dirs.push({
-          path: rel(p),
-          reason: SKIP_DIR.has(ent.name) ? "skip-list" : "dot-directory",
-        });
-      }
-      continue;
-    }
-    if (ent.isDirectory()) walk(p, files, depth + 1);
-    else if (ent.isFile() && EXT.has(path.extname(ent.name))) files.push(p);
-  }
-}
-
-function rel(p) {
-  return path.relative(root, p).split(path.sep).join("/");
-}
 
 const TEST_PATH_RE = /(^|\/)(test|tests|__tests__|spec|__mocks__)\//i;
 const TEST_FILE_RE =
@@ -192,7 +109,7 @@ function maxNesting(lines) {
   return Math.max(0, max);
 }
 
-function extractFunctions(content, fileRel) {
+function estimateSpans(content, fileRel) {
   const lines = content.split(/\r?\n/);
   const fns = [];
   let i = 0;
@@ -244,27 +161,26 @@ function extractFunctions(content, fileRel) {
         }
       }
     }
-    const bodyLines = lines.slice(start, end);
-    const body = bodyLines.join("\n");
-    const decisions = countDecisions(body);
-    const cc = 1 + decisions;
-    const loc = bodyLines.filter(
-      (l) => l.trim() && !/^\s*(\/\/|#|\/\*|\*)/.test(l),
-    ).length;
-    const nesting = maxNesting(bodyLines);
-    fns.push({
-      path: fileRel,
-      line: start + 1,
-      symbol: name,
-      cyclomatic: cc,
-      cognitive_est: cc + Math.max(0, nesting - 1),
-      nesting,
-      loc,
-      test_file: isTestPath(fileRel),
-    });
+    fns.push({ symbol: name, line: start + 1, end_line: end });
     i = Math.max(i + 1, end);
   }
   return fns;
+}
+
+function measure(lines, fileRel, span, parser) {
+  const body = lines.slice(span.line - 1, span.end_line);
+  const cc = 1 + countDecisions(body.join("\n"));
+  const nesting = maxNesting(body);
+  return {
+    ...span,
+    path: fileRel,
+    parser,
+    cyclomatic: cc,
+    cognitive_est: cc + Math.max(0, nesting - 1),
+    nesting,
+    loc: body.filter((l) => l.trim() && !/^\s*(\/\/|#|\/\*|\*)/.test(l)).length,
+    test_file: isTestPath(fileRel),
+  };
 }
 
 function shingles(content, fileRel) {
@@ -299,57 +215,43 @@ function shingles(content, fileRel) {
   return out;
 }
 
-// collect files
-let files = [];
-if (scopeArg) {
-  for (const s of sourceScope(root, scopeArg)) {
-    const p = path.join(root, s);
-    try {
-      checkParents(root, s);
-      const st = fs.lstatSync(p);
-      if (st.isDirectory()) walk(p, files);
-      else if (st.isFile() && EXT.has(path.extname(s))) files.push(p);
-      else traversal.invalid_scopes.push(s);
-    } catch (e) {
-      traversal.invalid_scopes.push(s);
-    }
-  }
-} else {
-  walk(root, files);
-}
-
-files = [...new Set(files)];
+const files = inv.files.filter((file) => EXT.has(path.extname(file)));
 const functions = [];
-const shingleMap = new Map(); // hash -> [{path,line}]
-const longFunctions = [];
+const shingleMap = new Map();
+const parsers = [];
+const reader = symbolReader((file, source, language, spans, reason) => {
+  const parser = spans ? language : "heuristic";
+  const symbols = spans || estimateSpans(source, file);
+  parsers.push({ path: file, parser, ...(!spans && { reason }), symbols });
+  const lines = source.split(/\r?\n/);
+  for (const span of symbols)
+    functions.push(measure(lines, file, span, parser));
+});
 
-for (const fp of files) {
+for (const fileRel of files) {
   let content;
   try {
-    content = fs.readFileSync(fp, "utf8");
-  } catch (e) {
-    traversal.unreadable_files.push({ path: rel(fp), reason: e.message });
+    content = inv.read(fileRel, "utf8");
+  } catch {
     continue;
   }
   if (content.length > 1_500_000) {
     traversal.unreadable_files.push({
-      path: rel(fp),
+      path: fileRel,
       reason: "file exceeds 1.5 MB limit",
     });
     continue;
   }
-  const fileRel = rel(fp);
-  const fns = extractFunctions(content, fileRel);
-  for (const f of fns) {
-    functions.push(f);
-    if (f.loc >= 80 || f.cyclomatic >= 15) longFunctions.push(f);
-  }
+  reader.add(fileRel, content);
   for (const sh of shingles(content, fileRel)) {
     if (!shingleMap.has(sh.hash)) shingleMap.set(sh.hash, []);
     shingleMap.get(sh.hash).push(sh);
   }
 }
 
+reader.finish();
+parsers.sort((a, b) => a.path.localeCompare(b.path));
+const coverage = inv.report("quality");
 functions.sort((a, b) => b.cyclomatic - a.cyclomatic || b.loc - a.loc);
 const hotspots = functions
   .filter((f) => f.cyclomatic >= 12 || f.nesting >= 4)
@@ -387,16 +289,11 @@ const verbosity_candidates = functions
 const result = {
   generated_at: new Date().toISOString(),
   root,
-  files_scanned: files.length - traversal.unreadable_files.length,
+  files_scanned: coverage.counts.processed,
+  inventory: coverage,
   measurement: "heuristic",
-  traversal: {
-    ...traversal,
-    complete:
-      traversal.truncated_dirs.length === 0 &&
-      traversal.unreadable_dirs.length === 0 &&
-      traversal.unreadable_files.length === 0 &&
-      traversal.invalid_scopes.length === 0,
-  },
+  symbol_boundaries: parsers,
+  traversal: { ...traversal, complete: coverage.complete },
   thresholds: {
     cc_medium: 15,
     cc_high: 20,
@@ -423,9 +320,9 @@ const result = {
 
 // Report the traversal before anything else: metrics measured over part of the tree
 // are worse than no metrics, because they read as coverage.
-if (!scopeArg) {
+{
   console.error(
-    `measure-quality: traversal depth=${traversal.deepest_dir_depth}/${maxDepth}, ` +
+    `measure-quality: traversal depth=${traversal.deepest_dir_depth}/${traversal.max_depth}, ` +
       `${traversal.skipped_dirs.length} dirs skipped by skip-list/dot-rule`,
   );
   for (const d of traversal.unreadable_dirs) {
@@ -436,7 +333,7 @@ if (!scopeArg) {
   if (traversal.truncated_dirs.length) {
     console.error(
       `measure-quality: ERROR: metrics are INCOMPLETE — ${traversal.truncated_dirs.length} ` +
-        `directories were not entered at --max-depth=${maxDepth}: ` +
+        `directories were not entered at --max-depth=${traversal.max_depth}: ` +
         traversal.truncated_dirs.slice(0, 5).join(", ") +
         (traversal.truncated_dirs.length > 5 ? ", …" : "") +
         " — raise --max-depth",

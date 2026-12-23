@@ -543,7 +543,7 @@ test("npm aliases check the actual registry package and preserve the alias in up
   }
 });
 
-test("npm freshness respects the repository min-release-age before opening an update finding", async () => {
+test("npm freshness respects the explicit min-release-age without reading private settings", async () => {
   const fixture = fs.mkdtempSync(path.join(os.tmpdir(), "prism-npm-maturity-"));
   try {
     const manifest = path.join(fixture, "package.json");
@@ -561,7 +561,7 @@ test("npm freshness respects the repository min-release-age before opening an up
         },
       }),
     );
-    fs.writeFileSync(path.join(fixture, ".npmrc"), "min-release-age=7\n");
+    fs.writeFileSync(path.join(fixture, ".npmrc"), "min-release-age=99\n");
 
     const rows = await checkNpm(
       [manifest],
@@ -574,6 +574,7 @@ test("npm freshness respects the repository min-release-age before opening an up
           deferred_until: "2026-09-20T12:00:00.000Z",
         };
       },
+      7,
     );
 
     assert.equal(

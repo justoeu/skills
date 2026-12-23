@@ -33,7 +33,7 @@ Always pair metric with **why it hurts**: missing tests for branches, recent bug
 ## Method
 
 1. Run or read `measure-quality.mjs` output (`hotspots` sorted by CC).  
-2. Open top hotspots in scope; confirm the function boundary (not a whole file dump).  
+2. Check the inclusive line range and parser in `symbol_boundaries`. Confirm the scoped function and its control flow. A heuristic span or score alone cannot establish severity.
 3. Count decisions yourself if script missed a language construct — document the count in `evidence`.  
 4. Skip generated code, vendored, pure data tables, exhaustive enums that are mechanical.  
 5. Prefer extract-method / strategy / polymorphic dispatch / early-return as `fix` — not "rewrite in X".
