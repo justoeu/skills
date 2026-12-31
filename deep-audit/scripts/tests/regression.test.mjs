@@ -122,6 +122,36 @@ test('DA-02/12: valid zero-candidate deep scan passes; missing hunters, malforme
   assert.notEqual(run('lint-findings', args(f, '--audit-gate'), null).status, 0);
 });
 
+test('segredo citado nos votos não chega ao FINDINGS, à cobertura nem ao HTML', () => {
+  const value = 'valor' + 'Ficticio99';
+  const c = { temp_id: 'cand-1', title: 'segredo no código', category: 'hardcoded-secret', severity: 'HIGH', confidence: 'high', path: 'bug.cjs', line: 1, snippet: `const apiKey = '${value}'`, evidence: 'e', impact: 'i', fix: 'f' };
+  const html = (f) => {
+    const findings = path.join(f.pack, 'FINDINGS.json');
+    if (!fs.existsSync(findings)) put(findings, []);
+    run('build-report', ['--findings', findings, '--out', path.join(f.pack, 'report.html')]);
+  };
+  const leak = (f, s, verdicts, expected) => {
+    secVotes(f, s, c);
+    for (const [lens, verdict] of Object.entries(verdicts)) {
+      const file = path.join(f.pack, `sec-deep/votes/cand-1-${lens}.json`);
+      put(file, { ...json(file), verdict, reasoning: `o valor ${value} está na linha 1` });
+    }
+    run('sec-verify', secArgs(f, s), expected);
+    html(f);
+    for (const name of ['sec-deep/coverage.json', 'agent-cerbero.json', 'FINDINGS.json', 'report.html']) {
+      const file = path.join(f.pack, name);
+      if (fs.existsSync(file)) assert.ok(!fs.readFileSync(file, 'utf8').includes(value), name);
+    }
+  };
+  const f = fixture(['--only', 'security', '--depth', 'deep']); const s = security(f, [c]);
+  leak(f, s, { REACHABILITY: 'FALSE_POSITIVE', IMPACT: 'FALSE_POSITIVE' }, 0);
+  leak(f, s, { REACHABILITY: 'INVALIDO' }, 2);
+  leak(f, s, { REACHABILITY: 'TRUE_POSITIVE', IMPACT: 'TRUE_POSITIVE' }, 0);
+  run('merge-findings', args(f)); html(f);
+  assert.equal(json(path.join(f.pack, 'FINDINGS.json')).length, 1);
+  for (const name of ['FINDINGS.json', 'report.html']) assert.ok(!fs.readFileSync(path.join(f.pack, name), 'utf8').includes(value), name);
+});
+
 test('DA-05/09/10: real fix/reversal, approval, remerge preserve review; missing votes invalidate done and gate', () => {
   const f = fixture(); assert.notEqual(spawnSync(process.execPath, ['regression.cjs'], { cwd: f.root }).status, 0);
   fs.writeFileSync(path.join(f.root, 'bug.cjs'), 'module.exports = 2;\n');

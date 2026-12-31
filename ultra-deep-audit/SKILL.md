@@ -6,7 +6,7 @@ description: >
   com revisão registrada; produz findings, roadmap, tasks e HTML. Auditoria
   e implementação têm conclusões separadas. Fixes só quando autorizados.
 metadata:
-  version: 3.0.0
+  version: 3.1.0
 ---
 
 # Ultra-Deep Audit
@@ -53,6 +53,22 @@ Leia o arquivo inteiro de cada papel selecionado. Execute em paralelo quando hou
 | Artemis | `agents/artemis-caca-bugs.md` | bugs clássicos por linguagem |
 
 Ownership: cada sintoma fica com seu especialista. Sentinel com `SURFACE_BENCH=on` não duplica as seis lentes de superfície; `--only sentinel` usa `SURFACE_BENCH=off` e cobre essas categorias. Mirage não passa pelo painel. Forge não reemite CC, dup ou verbosidade. Catálogos em `catalogs/` são sinais para investigação, não política obrigatória; confirme impacto e path:line no código.
+
+## Anti-padrões
+
+Nenhum destes vira achado no pack:
+
+1. Desvio de checklist/catálogo apresentado como vulnerabilidade — o catálogo é sinal para investigação; achado é impacto confirmado com `path:line`.
+2. Conselho de defense-in-depth sem violação de fronteira alcançável — ausência da camada B com a camada A bloqueando é nota de hardening, não finding.
+3. Teste em ambiente vivo/compartilhado quando evidência local limitada basta — a regra de escopo já proíbe exploit e produção; o anti-padrão é tratar o ambiente ao vivo como método de prova padrão.
+4. Adivinhar comportamento de proxy, browser, identity provider ou deploy que não está no fonte — vira lacuna explícita com o fato exato faltante, nunca premissa de veredito.
+5. Autoridade intencional do mesmo principal ou self-impact tratado como resultado cross-boundary.
+6. Reportar efeito de parser/runtime mais forte que o efeito observado.
+7. Resultado de hunter só em prosa, que não deduplica nem verifica — o merge só consome JSON com `path:line`; prosa sem caminho citado não é achado.
+
+## Teto de severidade
+
+A severidade global de um achado nunca excede o **impacto demonstrado**: likelihood×impact do caminho provado, não desvio de checklist. Discriminador high/medium: o resultado demonstrado derrota COMPLETAMENTE um controle explícito com consequência real (bypass de auth, leitura/escrita cross-tenant, execução de script afetando outros), ou apenas enfraquece? Se você não consegue declarar o dano concreto em uma frase, a severidade é menor do que parece. O painel e o merge aplicam este teto antes de publicar; refuters podem rebaixar, nunca inflar acima do demonstrado.
 
 ## 1. Inicializar run isolada
 
@@ -148,6 +164,8 @@ node "$SKILL_ROOT/scripts/pack-state.mjs" status --dir "$OUT"
 O revisor confere fonte, linha, contrato e impacto no snapshot atual. Use o identificador declarado de um revisor diferente do produtor. Sem verificação independente, deixe o item pendente. O comando registra a decisão fornecida e não autentica pessoas. Mudar conteúdo, commit ou snapshot exige nova conferência.
 
 Merge lê só o roster registrado; valida todas as entradas antes de publicar. Reexecução preserva resoluções/IDs e mantém achados que não reapareceram como `not_in_latest_scan`; ausência não é refutação automática. Confirme a disposição desses itens.
+
+Antes do selo de conclusão, um verificador fresco re-verifica cada finding que entra no agregado como OPEN: fonte, linha e caminho citados conferem no snapshot atual. Substituição material de conteúdo recebe outro verificador independente. O verificador nunca é o agente que produziu o achado — a independência é parte da prova.
 
 Entregue caminhos absolutos de report.html, FINDINGS.json, TASKS.md e diretório do pack, top riscos e cobertura pendente. Abrir HTML é best-effort, sem obrigação de browser no ambiente headless. A aba Libs não substitui a cobertura de consulta. REPORT/HTML mostram separadamente auditoria verificada, implementação verificada e gates pendentes.
 

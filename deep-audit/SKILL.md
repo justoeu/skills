@@ -2,7 +2,7 @@
 name: deep-audit
 description: Bateria ultra-deep, multi-agente e adversarial de detecção de problemas — arquitetura, dirty code, complexidade ciclomática/cognitiva, código duplicado, verbosidade/cerimônia, boas práticas por linguagem (idiomas, design patterns, Clean Code/Arch efetivos), segurança com painel adversarial de 3 lentes, performance, N+1, race conditions, memory leaks, backpressure, qualidade de testes, dependências/CVE/latest-stable e bugs clássicos por linguagem. Apuração feita por código (não pelo modelo), report HTML + task tracker, e correção test-first (falha antes, passa depois). Invoque com /deep-audit, /deep-audit --full ou /deep-audit seguido do nome da lente (architecture, quality, security, performance, tests, deps, classic_bugs, ...).
 metadata:
-  version: 2.0.0
+  version: 3.0.0
 ---
 
 # Deep Audit — bateria ultra-deep de detecção de problemas
@@ -102,6 +102,18 @@ edita código de produto; só o **Escriba** escreve relatório. Sem subagentes, 
 Catálogos: bugs clássicos em `catalogs/classic-bugs.md` (Artemis); boas práticas por
 linguagem em `catalogs/best-practices.md` (Atena).
 Scripts: `scripts/{init-run,detect-stack,check-deps-latest,sec-verify,review-verify,merge-findings,lint-findings,sync-progress,build-report}.mjs`.
+
+## Anti-padrões
+
+Nenhum destes entra no report como achado:
+
+1. Desvio de checklist apresentado como vulnerabilidade.
+2. Conselho de defense-in-depth sem violação de fronteira alcançável — se a camada A bloqueia o ataque, a ausência da camada B é nota de hardening, não achado.
+3. Adivinhar comportamento de proxy, browser, provedor de identidade ou deploy não presente no fonte — vira PLAUSÍVEL com o fato exato faltante, nunca CONFIRMADO.
+4. Autoridade intencional do mesmo principal ou self-impact tratado como ganho cross-boundary.
+5. Efeito reportado mais forte que o efeito observado (crash comum virar execução de código, trabalho ordinário virar DoS compartilhado).
+6. Achado sem caminho completo fonte → guarda → sink com `file:line` nos três pontos.
+7. Palpite de deploy mitigando achado sem evidência no fonte — registra como mitigação possível, não como refutação.
 
 ## As lentes (o que cada uma caça)
 
@@ -282,6 +294,8 @@ locais estáveis quando desejadas. Não apresente relatório incompleto como apr
 ## Severidade (mede impacto, e só isso)
 
 Ortogonal ao desfecho: um INFO pode ser corrigido, um LOW pode ser aceito.
+
+**Teto de severidade:** a severidade global nunca excede o impacto demonstrado — likelihood×impact do caminho provado, não desvio de checklist. Discriminador HIGH/MEDIUM: o resultado demonstrado derrota COMPLETAMENTE um controle explícito com consequência real (bypass de authz, leitura/escrita cross-tenant, execução de script afetando outros), ou apenas enfraquece? Se você não consegue declarar o dano concreto, a severidade é menor do que parece.
 
 - **HIGH** — caminho quente ou alcançável sem auth; crash, corrupção, DoS (memória/conexões/cardinalidade), vazamento de dado sensível, bypass de authz. **Bloqueia a conclusão.**
 - **MEDIUM** — impacto limitado por paginação/batch/escopo pequeno, ou caminho morno.

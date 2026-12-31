@@ -19,12 +19,14 @@ Auditoria pode ser entregue com lacunas; fechamento só com evidência atual.
 ```bash
 node "$SKILL_ROOT/scripts/merge-findings.mjs" --dir "$OUT" --mode "$MODE"
 node "$SKILL_ROOT/scripts/lint-findings.mjs"  --dir "$OUT" --fix      # audita rótulos
-node "$SKILL_ROOT/scripts/sync-progress.mjs"  --dir "$OUT" --title "Deep Audit <data>" \
-  --publish docs/audits                                          # TASKS.md + report.html + cópias estáveis
+node "$SKILL_ROOT/scripts/sync-progress.mjs"  --dir "$OUT" --title "Deep Audit <data>"   # TASKS.md + report.html
 ```
+`--publish docs/audits` grava cópias dentro do repositório auditado. Só use se o usuário pedir.
+Valor de segredo nunca entra em REPORT.md, nem mascarado em parte.
+
 Saídas: `report.html` (autocontido, tema claro/escuro, filtros por desfecho/severidade/
 lente/agente, roadmap, timeline, aba Libs/Updates), `TASKS.md` (tracker vivo com
-`[ ]` pendente · `[~]` em progresso · `[x]` resolvido · `[-]` refutado · `[!]` aceito) e as
+`[ ]` pendente · `[~]` em progresso · `[x]` resolvido · `[-]` refutado · `[!]` aceito) e, com `--publish`, as
 cópias estáveis `docs/audits/deep-audit-{report.html,tasks.md,findings.json}`.
 
 ## REPORT.md — o que você escreve à mão

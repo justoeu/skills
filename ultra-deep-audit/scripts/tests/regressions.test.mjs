@@ -103,3 +103,98 @@ test("legacy progress never advertises verified completion", (t) => {
     /✅ COMPLETE/,
   );
 });
+
+const rowsOf = (d) =>
+  JSON.parse(fs.readFileSync(path.join(d, "FINDINGS.json")));
+test("distinct packages, advisories and unlined defects are not collapsed", (t) => {
+  const d = fixture(t);
+  const dep = { agent: "Prism", domain: "deps", path: "package.json", line: 0 };
+  put(d, "agent-prism.json", [
+    f({ ...dep, category: "outdated_stable", package: "a", title: "a old" }),
+    f({ ...dep, category: "outdated_stable", package: "b", title: "b old" }),
+    f({ ...dep, category: "cve", package: "a", title: "CVE-2026-0001" }),
+    f({ ...dep, category: "cve", package: "a", title: "CVE-2026-0002" }),
+  ]);
+  put(d, "agent-sentinel.json", [
+    f({ category: "authz", line: 0, title: "GET orders" }),
+    f({ category: "authz", line: 0, title: "DELETE users" }),
+    f({ category: "authz", line: 9, title: "first", severity: "MEDIUM" }),
+    f({ category: "authz", line: 9, title: "second" }),
+  ]);
+  const r = run("merge-findings.mjs", ["--dir", d], d);
+  assert.equal(r.status, 0, r.stderr);
+  const rows = rowsOf(d);
+  assert.equal(rows.length, 7);
+  const kept = rows.find((x) => x.line === 9);
+  assert.equal(kept.title, "second");
+  assert.deepEqual(
+    kept.merged_from.map((m) => m.title),
+    ["first"],
+  );
+});
+test("an id reused by the agent for another defect inherits nothing and hides nothing", (t) => {
+  const d = fixture(t);
+  const old = { id: "SEC-SEN-001", category: "authz", line: 0 };
+  put(d, "FINDINGS.json", [
+    f({ ...old, title: "old words", status: "resolved", resolved_test: "t" }),
+  ]);
+  put(d, "agent-sentinel.json", [f({ ...old, title: "new words" })]);
+  const r = run("merge-findings.mjs", ["--dir", d], d);
+  assert.equal(r.status, 0, r.stderr);
+  const rows = rowsOf(d);
+  assert.deepEqual(
+    rows.map((x) => [x.title, x.status, x.id === "SEC-SEN-001"]).sort(),
+    [
+      ["new words", "OPEN", false],
+      ["old words", "resolved", true],
+    ],
+  );
+  // The panel numbers by position: a new candidate first moves the old one.
+  put(d, "agent-sentinel.json", [
+    f({ ...old, title: "third" }),
+    f({ ...old, id: "SEC-SEN-002", title: "old words" }),
+  ]);
+  const again = run("merge-findings.mjs", ["--dir", d], d);
+  assert.equal(again.status, 0, again.stderr);
+  const after = rowsOf(d);
+  assert.equal(after.find((x) => x.title === "old words").id, "SEC-SEN-001");
+  assert.equal(new Set(after.map((x) => x.id)).size, 3);
+});
+test("advisories outside CVE, packages without a field and a grown closed finding", (t) => {
+  const d = fixture(t);
+  const cve = { agent: "Prism", domain: "deps_best_practices", path: "Cargo.lock", line: 1, category: "cve" };
+  const imports = { agent: "Mirage", domain: "imports", path: "package.json", line: 1, category: "unused-dependency" };
+  put(d, "agent-prism.json", [
+    f({ ...cve, package: "a", advisory: "RUSTSEC-2026-0001", title: "x" }),
+    f({ ...cve, package: "a", advisory: "RUSTSEC-2026-0002", title: "x" }),
+    f({ ...cve, title: "CVE-2026-0003" }),
+    f({ ...cve, title: "CVE-2026-0004" }),
+    f({ ...cve, package: "b", advisory: "GHSA-aaaa-bbbb-cccc", title: "bypass of CVE-2020-0001" }),
+    f({ ...cve, package: "b", advisory: "GHSA-dddd-eeee-ffff", title: "bypass of CVE-2020-0001" }),
+  ]);
+  put(d, "agent-mirage.json", [
+    f({ ...imports, title: "left unused" }),
+    f({ ...imports, title: "right unused" }),
+  ]);
+  assert.equal(run("merge-findings.mjs", ["--dir", d], d).status, 0);
+  assert.equal(rowsOf(d).length, 8);
+  const e = fixture(t);
+  put(e, "FINDINGS.json", [
+    f({ id: "SEC-SEN-001", category: "authz", title: "A", status: "refuted", disposition_reason: "guard" }),
+  ]);
+  put(e, "agent-sentinel.json", [f({ category: "authz", title: "A" })]);
+  run("merge-findings.mjs", ["--dir", e], e);
+  assert.equal(rowsOf(e)[0].status, "refuted");
+  const refuted = fs.readFileSync(path.join(e, "FINDINGS.json"), "utf8");
+  put(e, "agent-sentinel.json", [f({ category: "authz", title: "other defect, same line" })]);
+  run("merge-findings.mjs", ["--dir", e], e);
+  assert.equal(rowsOf(e)[0].status, "OPEN");
+  fs.writeFileSync(path.join(e, "FINDINGS.json"), refuted);
+  put(e, "agent-sentinel.json", [
+    f({ category: "authz", title: "A" }),
+    f({ category: "authz", title: "B" }),
+  ]);
+  const r2 = run("merge-findings.mjs", ["--dir", e], e);
+  assert.equal(rowsOf(e)[0].status, "OPEN");
+  assert.match(r2.stderr, /merged_from/);
+});

@@ -55,4 +55,4 @@ existe no `deps-latest.json` não é planejada por ninguém.
 Para bump: suíte existente verde na versão nova + teste de fumaça do símbolo afetado. Para CVE: teste que exercita o caminho vulnerável (quando expressável) ou, no mínimo, a asserção de versão mínima no manifesto.
 
 ## Saída
-JSON: `agent:"Prisma"`, `lens:"deps"`, `title`, `severity`, `confidence`, `path` (o manifesto), `line`, `evidence`, `impact`, `fix`, `package`, `ecosystem`, `current_version`, `latest_stable`, `bump`, `category` (`cve` | `outdated_stable` | `docker_floating_tag` | `abandoned`), `test_red_green`. Nada ⇒ `[]`.
+JSON: `agent:"Prisma"`, `lens:"deps"`, `title`, `severity`, `confidence`, `path` (o manifesto), `line`, `evidence`, `impact`, `fix`, `package`, `ecosystem`, `current_version`, `latest_stable`, `bump`, `category` (`cve` | `outdated_stable` | `docker_floating_tag` | `abandoned`), `advisory` (o CVE ou, sem ele, o GHSA; obrigatório em `cve`), `test_red_green`. Um achado por advisory e pacote. Nada ⇒ `[]`.

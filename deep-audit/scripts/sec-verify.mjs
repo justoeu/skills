@@ -2,7 +2,7 @@
 /** Three independent vote files per candidate. Invalid evidence never becomes a clean scan. */
 import fs from 'node:fs';
 import path from 'node:path';
-import { cliArg } from './lib-findings.mjs';
+import { cliArg, redactSecrets } from './lib-findings.mjs';
 import { acquireLock, readJson, readHashed, writeJson, metaFor, readSnapshot, stageErrors, hash, fileHash, stableId, safeId, artifactPath } from './pack-state.mjs';
 const LENSES = ['REACHABILITY', 'IMPACT', 'DEFENSES'];
 const candidatesPath = cliArg('candidates'), outPath = cliArg('out');
@@ -32,10 +32,11 @@ try {
         votes.push(vote);
       } catch (e) { invalid = true; problems.push(`${id}-${lens}: ${e.message}`); }
     }
-    if (invalid) { pending.push({ ...candidate, status: 'unverified' }); continue; }
+    if (invalid) { pending.push({ ...redactSecrets(candidate), status: 'unverified' }); continue; }
     const trueVotes = votes.filter(v => v.verdict === 'TRUE_POSITIVE').length;
-    if (trueVotes < 2) { dropped.push({ temp_id: id, reason: 'below-quorum', votes }); continue; }
-    const f = { ...candidate, agent: cliArg('agent', 'Cérbero'), lens: 'security', domain: 'security', status: 'open', confidence: trueVotes === 3 ? (candidate.confidence || 'medium') : 'medium', verification: 'panel', panel: { true: trueVotes, false: 3 - trueVotes, voters: 3 }, panel_detail: Object.fromEntries(votes.map(v => [v.lens, v])), candidate_id: id, candidate_hash: hash(candidate) };
+    if (trueVotes < 2) { dropped.push({ temp_id: id, reason: 'below-quorum', votes: redactSecrets({ ...candidate, votes }).votes }); continue; }
+    // Votos e candidato juntos: o valor que está no snippet sai também do raciocínio dos votos.
+    const f = redactSecrets({ ...candidate, agent: cliArg('agent', 'Cérbero'), lens: 'security', domain: 'security', status: 'open', confidence: trueVotes === 3 ? (candidate.confidence || 'medium') : 'medium', verification: 'panel', panel: { true: trueVotes, false: 3 - trueVotes, voters: 3 }, panel_detail: Object.fromEntries(votes.map(v => [v.lens, v])), candidate_id: id, candidate_hash: hash(candidate) });
     f.id = stableId(f); verified.push(f);
   }
   for (const input of inputs) if (fileHash(artifactPath(dir, input.path)) !== input.hash) problems.push('evidência mudou durante apuração');

@@ -6,7 +6,8 @@
  *     [--mode delta|full] [--base-ref origin/main]
  *
  * Reads agent-*.json (arrays or {findings:[]}) in dir.
- * Dedupes by (path, line, domain|title).
+ * Dedupes by (path, line, domain, category), plus package and advisory, or the
+ * title when there is no line. `merged_from` keeps what was absorbed.
  * Assigns ids DOMAIN-AGT-NNN when missing.
  * Writes FINDINGS.json
  */
@@ -123,7 +124,7 @@ function loadAgentFiles() {
   return all;
 }
 
-function dedupeKey(f) {
+function baseKey(f) {
   const file = String(f.path || "").replace(/\\/g, "/");
   const line = Number(f.line) || 0;
   const dom = String(f.domain || f.agent || "");
@@ -131,6 +132,52 @@ function dedupeKey(f) {
     .toLowerCase()
     .slice(0, 80);
   return `${file}::${line}::${dom}::${cat}`;
+}
+
+const ADVISORY = [
+  /CVE-\d{4}-\d{4,}/,
+  /GHSA(-[0-9A-Z]{4}){3}/,
+  /(RUSTSEC|PYSEC|MAL)-\d{4}-\d+/,
+  /GO-\d{4}-\d+/,
+];
+const advisoryIn = (text) =>
+  ADVISORY.map((re) => text.match(re)?.[0]).find(Boolean) || "";
+const isVulnerability = (f) =>
+  /cve|advisor|vuln/i.test(String(f.category || ""));
+
+/** Advisory id: its own field first; the title counts only for a vulnerability. */
+function advisoryOf(f) {
+  for (const value of [f.advisory, f.cve]) {
+    const text = [value].flat().filter(Boolean).join(" ").toUpperCase().trim();
+    if (text) return advisoryIn(text) || text;
+  }
+  return isVulnerability(f)
+    ? advisoryIn(String(f.title || "").toUpperCase())
+    : "";
+}
+
+const DEPENDENCY_DOMAINS = new Set(["deps", "deps_best_practices", "imports"]);
+
+/**
+ * Same place and category is not always the same defect: package and advisory
+ * separate dependencies. The title counts only when nothing else tells two
+ * defects apart, because each run words it differently.
+ */
+function dedupeKey(f) {
+  const pkg = String(f.package || "").toLowerCase();
+  const advisory = advisoryOf(f);
+  const freshness =
+    pkg &&
+    /^(outdated_stable|docker_\w+|abandoned)$/i.test(String(f.category || ""));
+  const byTitle =
+    !advisory &&
+    (isVulnerability(f) ||
+      (DEPENDENCY_DOMAINS.has(String(f.domain || "").toLowerCase()) && !pkg) ||
+      (!Number(f.line) && !freshness));
+  const title = byTitle
+    ? String(f.title || "").toLowerCase().replace(/\s+/g, " ").trim()
+    : "";
+  return [baseKey(f), pkg, advisory, title].join("::");
 }
 
 function domainPrefix(f) {
@@ -162,6 +209,7 @@ try {
     : [];
   if (previous.length) uniqueIds(previous);
   const map = new Map();
+  const absorbed = new Map();
 
   for (const f of raw) {
     if (!f || typeof f !== "object") continue;
@@ -178,18 +226,34 @@ try {
         f.verification === "panel" &&
         prev.verification !== "panel");
     if (better) map.set(k, { ...prev, ...f });
+    const lost = better ? prev : f;
+    absorbed.set(k, [
+      ...(absorbed.get(k) || []),
+      { agent: lost.agent, title: lost.title, severity: lost.severity, evidence: lost.evidence },
+    ]);
+  }
+  // Nothing disappears silently: the finding that stays lists what it absorbed.
+  for (const [k, f] of map) {
+    if (absorbed.has(k)) f.merged_from = absorbed.get(k);
+    else delete f.merged_from;
   }
 
   const merged = [...map.values()];
   const counters = {};
-  const reserved = new Map();
-  for (const f of [...previous, ...merged]) {
-    if (f.id) {
-      const k = dedupeKey(f);
-      if (reserved.has(f.id) && reserved.get(f.id) !== k)
+  const reserved = new Map(previous.map((f) => [f.id, dedupeKey(f)]));
+  const previousIds = new Set(reserved.keys());
+  for (const f of merged) {
+    if (!f.id) continue;
+    const k = dedupeKey(f);
+    if (reserved.has(f.id) && reserved.get(f.id) !== k) {
+      // Agents number by position: an id that belongs to another known defect is
+      // not proof of identity. Drop it; a new one is assigned below.
+      if (!previousIds.has(f.id))
         throw Error(`duplicate finding id: ${f.id}`);
-      reserved.set(f.id, k);
+      delete f.id;
+      continue;
     }
+    reserved.set(f.id, k);
   }
   const oldByKey = new Map(previous.map((f) => [dedupeKey(f), f]));
   const seenKeys = new Set();
@@ -210,6 +274,18 @@ try {
         "block_policy",
       ])
         if (old[k] != null) state[k] = old[k];
+      // Another defect at the same spot, alone or absorbed, does not inherit the closing.
+      const known = new Set([
+        old.title,
+        ...(old.merged_from || []).map((m) => m.title),
+      ]);
+      if (
+        closed(old) &&
+        [f, ...(f.merged_from || [])].some((m) => !known.has(m.title))
+      ) {
+        delete state.disposition_reason;
+        state.status = "OPEN";
+      }
       Object.assign(f, state);
     }
     f.agent = f.agent || "Oracle";
@@ -294,6 +370,13 @@ try {
     bind(dir, "FINDINGS.json");
   }
   attempt(dir, "merge", null);
+  const reworded = merged.filter((f) =>
+    f.merged_from?.some((m) => m.title !== f.title),
+  );
+  if (reworded.length)
+    console.warn(
+      `  ⚠ ${reworded.length} finding(s) absorbed other titles; check merged_from: ${reworded.map((f) => f.id).join(", ")}`,
+    );
   console.log(
     `merge-findings: ${raw.length} raw → ${merged.length} unique → ${out}`,
   );

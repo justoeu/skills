@@ -43,6 +43,8 @@ import { spawnSync } from 'node:child_process';
 import {
   ACCEPT_TYPES,
   AGENTS,
+  redactSecrets,
+  redactText,
   LENS_LABEL,
   SEV_RANK,
   SEVERITIES,
@@ -302,6 +304,8 @@ findings.sort(
     (SEV_RANK[normalizeSeverity(a.severity)] ?? 9) - (SEV_RANK[normalizeSeverity(b.severity)] ?? 9) ||
     String(a.id).localeCompare(String(b.id)),
 );
+// Evidência digitada na linha de comando também pode trazer um token.
+for (const [i, f] of findings.entries()) findings[i] = redactSecrets(f);
 atomicWrite(findingsPath, JSON.stringify(findings, null, 2) + '\n');
 
 // ---- TASKS.md ---------------------------------------------------------------
@@ -507,7 +511,7 @@ if (fs.existsSync(tasksPath)) {
   if (m) prevLog = m[1].trim().split('\n').filter((l) => l.startsWith('- '));
 }
 if (journal.length) {
-  prevLog.unshift(`- **${now}** — ${journal.join(' · ')}${note ? ` — ${note}` : ''}`);
+  prevLog.unshift(redactText(`- **${now}** — ${journal.join(' · ')}${note ? ` — ${note}` : ''}`));
 } else if (!prevLog.length) {
   prevLog.push(`- **${now}** — TASKS.md criado a partir de FINDINGS.json`);
 }
