@@ -92,7 +92,9 @@ test('pack selado pela regra antiga continua fechado no score e no relatório; s
   writeJson(path.join(dir, 'closure.json'), { run_id: 'fixture-run', closable: true, at: '2026-10-01T00:00:00Z', evidence: captureEvidence(dir), artifact_hash: artifactIdentity(dir) });
   const s = scorePack(dir, { historical: true });
   assert.deepEqual([s.closable, s.score, s.blockers], [true, 10, []]);
-  assert.match(buildReport(dir).html, /Fechado: resultado histórico verificado/);
+  const { html } = buildReport(dir);
+  assert.match(html, /Run fechada/);
+  assert.doesNotMatch(html, /Fechada sem selo válido/);
 });
 
 test('registry fora do ar continua sem bloquear, e pack fechado mantém a regra antiga', (t) => {

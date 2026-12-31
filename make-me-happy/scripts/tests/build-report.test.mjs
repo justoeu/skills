@@ -13,7 +13,7 @@ import { recordStep } from '../run-meta.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.join(HERE, '..', 'build-report.mjs');
 const NOW = new Date('2026-10-01T12:00:00Z');
-const PANELS = ['overview', 'sdd', 'impl', 'fluxo', 'payloads', 'testes', 'review', 'hooks', 'score', 'gates'];
+const PANELS = ['agora', 'tasks', 'qualidade', 'plano', 'historico'];
 
 function makePack(files = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmh-report-'));
@@ -35,6 +35,14 @@ function panel(html, id) {
   assert.notEqual(start, -1, `panel ${id} missing`);
   const end = html.indexOf('role="tabpanel"', start + 20);
   return html.slice(start, end === -1 ? html.indexOf('</main>') : end);
+}
+
+/** Um bloco recolhível (q-testes, plan-flow…) até o próximo do mesmo nível. */
+function block(html, id) {
+  const start = html.indexOf(`<details class="sec" id="${id}"`);
+  assert.notEqual(start, -1, `block ${id} missing`);
+  const next = [html.indexOf('<details class="sec"', start + 20), html.indexOf('role="tabpanel"', start)].filter((n) => n > 0);
+  return html.slice(start, next.length ? Math.min(...next) : undefined);
 }
 
 const FULL = {
@@ -115,39 +123,53 @@ const FULL = {
   ] },
 };
 
-test('empty pack: every section renders with an explicit empty state', () => {
-  const dir = makePack({});
-  const { html, warnings } = build(dir);
+test('empty pack: every section renders and says what is still missing', () => {
+  const { html, warnings } = build(makePack({}));
   for (const id of PANELS) assert.match(html, new RegExp(`id="panel-${id}"`));
-  assert.match(panel(html, 'impl'), /não registrado pelo pack[\s\S]*TASKS\.json[\s\S]*planner/);
-  assert.match(panel(html, 'fluxo'), /flow\.mmd/);
-  assert.match(panel(html, 'payloads'), /payloads\.json/);
-  assert.match(panel(html, 'testes'), /tests\.json/);
-  assert.match(panel(html, 'testes'), /coverage\.json/);
-  assert.match(panel(html, 'testes'), /immutability\.json/);
-  assert.match(panel(html, 'review'), /reviews\/standards\.json/);
-  assert.match(panel(html, 'review'), /reviews\/correctness\.json/);
-  assert.match(panel(html, 'score'), /score\.json/);
-  assert.match(panel(html, 'gates'), /project-gates\.json/);
-  assert.match(panel(html, 'sdd'), /spec-summary\.md/);
+  assert.match(panel(html, 'tasks'), /ainda não registrado[\s\S]*TASKS\.json[\s\S]*planner/);
+  for (const [id, file] of [['q-testes', 'tests.json'], ['q-cobertura', 'coverage.json'], ['q-contratos', 'immutability.json'], ['q-revisoes', 'reviews/standards.json'],
+    ['q-revisoes', 'reviews/correctness.json'], ['q-gates', 'project-gates.json'], ['q-final', 'reviews/final.json'], ['plan-spec', 'spec-summary.md'], ['plan-flow', 'flow.mmd'], ['plan-payloads', 'payloads.json']])
+    assert.ok(block(html, id).includes(file), `${id} names ${file}`);
   assert.ok(warnings.some((w) => w.file === 'run-meta.json'));
 });
 
-test('partial pack: tasks and flow render, missing review/tests show empty states', () => {
+test('run in progress: the first screen says what is happening, what is stuck and what is missing', () => {
   const dir = makePack({
-    'run-meta.json': { app: 'Half', branch: 'feat/h', kind: 'feature', status: 'in_progress', next_step: 'review' },
-    'TASKS.json': { tasks: [{ id: 'T-001', title: 'Only task', worktree: 1, status: 'IN_PROGRESS', tests_added: 0 }] },
+    'run-meta.json': { run_id: 'r1', app: 'Half', branch: 'feat/h', kind: 'feature', status: 'in_progress', next_step: 'review', steps: { implement: { status: 'in_progress', started_at: '2026-10-01T11:00:00Z' } } },
+    'TASKS.json': { tasks: [
+      { id: 'T-001', title: 'Only task', worktree: 1, status: 'IN_PROGRESS', version: 0, tests_added: 0, authors: [{ agent: 'Hermes', llm: 'GPT (Codex)' }] },
+      { id: 'T-002', title: 'Stuck task', worktree: 2, status: 'BLOCKED', version: 0 },
+      { id: 'T-003', title: 'Next task', worktree: 1, status: 'OPEN', version: 0 },
+      { id: 'T-004', title: 'Waits for one', worktree: 1, status: 'OPEN', version: 0, depends_on: ['T-001'] },
+    ] },
+    'progress/T-001.json': { run_id: 'r1', id: 'T-001', task_version: 0, at: '2026-10-01T11:30:00Z', summary: 'Parser pronto', next: ['Rodar testes'] },
+    'progress/T-002.json': { run_id: 'r1', id: 'T-002', task_version: 0, at: '2026-10-01T11:31:00Z', summary: 'Parada', blockers: ['Falta decidir o limite'] },
     'flow.mmd': 'flowchart LR\n  A --> B\n',
   });
   const { html } = build(dir);
-  assert.match(panel(html, 'impl'), /Only task/);
-  assert.match(panel(html, 'impl'), /data-status="IN_PROGRESS"/);
-  assert.match(panel(html, 'fluxo'), /data-mermaid=/);
-  assert.match(panel(html, 'fluxo'), /A --&gt; B/);
-  assert.match(panel(html, 'review'), /não registrado pelo pack/);
-  assert.match(panel(html, 'testes'), /não registrado pelo pack[\s\S]*tests\.json/);
-  assert.match(panel(html, 'overview'), /Próximo passo registrado: review/);
-  assert.match(panel(html, 'overview'), /class="step [^"]*current/);
+  const now = panel(html, 'agora');
+  assert.match(html, /0 de 4 tasks prontas, 1 em execução, 1 bloqueada/);
+  assert.match(now, /Precisa de atenção[\s\S]*T-002 parada: Falta decidir o limite/);
+  assert.match(now, /Acontecendo agora[\s\S]*Only task[\s\S]*Parser pronto[\s\S]*Hermes \(GPT \(Codex\)\)/);
+  const queue = now.slice(now.indexOf('Próximas na fila'), now.indexOf('Últimos acontecimentos'));
+  assert.match(queue, /Next task/);
+  assert.doesNotMatch(queue, /Waits for one/);
+  assert.match(now, /Próximo passo registrado: review/);
+  assert.match(panel(html, 'tasks'), /id="task-T-001" data-status="IN_PROGRESS"/);
+  assert.match(block(html, 'plan-flow'), /data-mermaid=[\s\S]*A --&gt; B/);
+  // O que ainda não começou é pendência, e não falha.
+  const steps = html.slice(html.indexOf('class="steps"'), html.indexOf('role="tablist"'));
+  assert.doesNotMatch(steps, /step bad|step stale/);
+  assert.doesNotMatch(now.slice(now.indexOf('Para fechar a run')), /class="(bad|stale)"/);
+});
+
+test('a finished step whose result no longer holds is shown as work to redo', () => {
+  const dir = makePack({ ...FULL, 'run-meta.json': { ...FULL['run-meta.json'], status: 'in_progress' } });
+  const pack = loadPack(dir, { now: NOW });
+  assert.equal(pack.steps.find((s) => s.id === 'review').status, 'stale');
+  const { html } = build(dir);
+  assert.match(panel(html, 'agora'), /Suíte de testes: o código mudou depois; rodar de novo/);
+  assert.match(block(html, 'q-testes'), /Refazer/);
 });
 
 test('full canonical pack: every section uses the data, zero schema warnings', () => {
@@ -157,67 +179,53 @@ test('full canonical pack: every section uses the data, zero schema warnings', (
 
   const head = html.slice(0, html.indexOf('role="tablist"'));
   assert.match(head, /feat\/demo[\s\S]*feature\/demo/);
-  assert.match(head, /<strong>10<\/strong>\/10/);
-  assert.match(head, /93\.5%/);
-  assert.match(head, /2 h 30 min/);
+  assert.match(head, /durou 2 h 30 min/);
+  // meta diz closed, mas não há selo: a página não pode dizer que está tudo certo.
+  assert.match(head, /Fechada sem selo válido/);
 
-  const ov = panel(html, 'overview');
-  assert.match(ov, /2<span class="of">\/2<\/span>/);
-  assert.match(ov, /Testes adicionados[\s\S]*>3</);
-  assert.match(ov, /2 tasks/);
-  assert.match(ov, /2026-10-01 08:00 UTC/);
-  assert.match(ov, /Gate do projeto OPEN: docs i18n sweep/);
+  const now = panel(html, 'agora');
+  assert.match(now, /Tasks prontas<\/span><span class="tile-value">2<span class="of"> de 2</);
+  assert.match(now, /93\.5%/);
+  assert.match(now, /Revisões aprovadas<\/span><span class="tile-value">3<span class="of"> de 3</);
 
-  const sdd = panel(html, 'sdd');
-  assert.match(sdd, /<h1 id="sdd-summary-demo-spec">/);
-  assert.match(sdd, /<table>/);
-  assert.match(sdd, /href="#sdd-summary-contracts"/);
-  assert.match(sdd, /confirmed/);
+  const list = panel(html, 'tasks');
+  assert.match(list, /id="task-q"/);
+  assert.match(list, /expected 400, got 200/);
+  assert.match(list, /Sem a mudança, o teste volta a falhar/);
+  assert.match(list, /deadbeef01/);
+  assert.match(list, /worktree 1/);
+  assert.match(list, /TestCapRejects201/);
 
-  const impl = panel(html, 'impl');
-  assert.match(impl, /id="task-q"/);
-  assert.match(impl, /expected 400, got 200/);
-  assert.match(impl, /REVERSÃO/);
-  assert.match(impl, /deadbeef01/);
-  assert.match(impl, /Worktree 1[\s\S]*mmh\/slice-1/);
-
-  const fl = panel(html, 'fluxo');
-  assert.equal((fl.match(/data-mermaid=/g) || []).length, 2);
-  assert.match(fl, /sequenceDiagram/);
-
-  const pl = panel(html, 'payloads');
-  assert.match(pl, /class="method m-post">POST/);
+  const spec = block(html, 'plan-spec');
+  assert.match(spec, /<h1 id="sdd-summary-demo-spec">/);
+  assert.match(spec, /<table>/);
+  assert.match(spec, /confirmado/);
+  const flow = block(html, 'plan-flow');
+  assert.equal((flow.match(/data-mermaid=/g) || []).length, 2);
+  assert.match(flow, /sequenceDiagram/);
+  const pl = block(html, 'plan-payloads');
+  assert.match(pl, />POST</);
   assert.match(pl, /\/api\/x/);
-  assert.match(pl, /chip ok">200</);
-  assert.match(pl, /chip bad">400</);
+  assert.match(pl, />200<[\s\S]*Saída 400/);
   assert.match(pl, /<span class="j-key">&quot;ids&quot;<\/span>/);
   assert.match(pl, /data-copy=/);
 
-  const ts = panel(html, 'testes');
-  assert.match(ts, /PASS/);
-  assert.match(ts, />118</);
-  assert.match(ts, /internal\/jobs/);
-  assert.match(ts, /class="bar-floor"/);
-  assert.match(ts, /class="gauge ok"/);
-  assert.match(ts, /TestCapRejects201/);
-  assert.match(ts, /ContractShape#list/);
-
-  const rv = panel(html, 'review');
+  assert.match(block(html, 'q-testes'), /Passaram<\/dt><dd>118</);
+  assert.match(block(html, 'q-cobertura'), /internal\/jobs[\s\S]*class="floor"/);
+  assert.match(block(html, 'q-contratos'), /ContractShape#list/);
+  assert.match(block(html, 'q-worktrees'), /mmh\/slice-1/);
+  const rv = block(html, 'q-revisoes');
   assert.match(rv, /T-002 had no red test/);
   assert.match(rv, /docs_test\.go:12/);
-  assert.match(rv, /R1<\/span> <span class="chip bad">REJECT/);
-  assert.match(rv, /R2<\/span> <span class="chip ok">APPROVE/);
-  assert.match(rv, /chip ok">fixed/);
-
-  const sc = panel(html, 'score');
-  assert.equal((sc.match(/class="card gate ok"/g) || []).length, 5);
-  assert.match(sc, /Não fecha/);
+  assert.match(rv, /Rodada 1<\/span>[\s\S]*Reprovada[\s\S]*Rodada 2<\/span>[\s\S]*Aprovada/);
+  assert.match(rv, /Corrigido/);
+  const sc = block(html, 'q-score');
+  assert.equal((sc.match(/2 de 2/g) || []).length, 5);
+  assert.match(sc, /10 de 10/);
+  assert.match(sc, /A fazer/);
   assert.equal(loadPack(dir).score.closable, false);
-  assert.match(sc, /aria-label="Score: 10 de 10"/);
-
-  const gt = panel(html, 'gates');
-  assert.match(gt, /1\/2 DONE/);
-  assert.match(gt, /chip bad">OPEN/);
+  assert.match(block(html, 'q-gates'), /1 de 2 cumpridos[\s\S]*docs i18n sweep[\s\S]*Pendente/);
+  assert.match(panel(html, 'historico'), /<time datetime="2026-10-01T08:00:00.000Z">2026-10-01 08:00 UTC<\/time>[\s\S]*2 tasks/);
 });
 
 test('legacy pack shapes are adapted with warnings instead of rendering empty', () => {
@@ -234,25 +242,23 @@ test('legacy pack shapes are adapted with warnings instead of rendering empty', 
   const { html, warnings } = build(dir);
   assert.ok(warnings.some((w) => w.file === 'payloads.json'));
   assert.ok(warnings.some((w) => w.file === 'reviews/standards.json'));
-  const pl = panel(html, 'payloads');
+  const pl = block(html, 'plan-payloads');
   assert.match(pl, /schedule_update_payload/);
   assert.match(pl, /compose keeps network/);
-  const sc = panel(html, 'score');
+  const sc = block(html, 'q-score');
   const pack = loadPack(dir);
   assert.deepEqual(pack.immutability.names, longSuite);
   assert.deepEqual(pack.score.gates.find((g) => g.id === 'immutability').items, longSuite);
   assert.equal(pack.score.closable, false);
   assert.notEqual(pack.score.score, 10);
   assert.equal(pack.coverage.pct, null);
-  assert.match(sc, /Não fecha/);
   assert.match(sc, /40 contract test\(s\) green/);
-  assert.match(sc, /mostrar todos os 40/);
   assert.doesNotMatch(sc, /CachedContract/);
   assert.doesNotMatch(sc, /LegacyContractTest0, LegacyContractTest1/);
-  assert.match(panel(html, 'testes'), /mostrar todos os 40 testes de imutabilidade/);
-  assert.match(panel(html, 'review'), /Review completo \(markdown\)/);
-  assert.match(panel(html, 'gates'), /Security[\s\S]*DONE/);
-  assert.match(panel(html, 'impl'), /TestOld/);
+  assert.match(block(html, 'q-contratos'), /mostrar todos os 40 testes de contrato/);
+  assert.match(block(html, 'q-revisoes'), /Texto completo da revisão/);
+  assert.match(block(html, 'q-gates'), /Security[\s\S]*Cumprido/);
+  assert.match(panel(html, 'tasks'), /TestOld/);
 });
 
 test('check and characterization tasks render their own evidence and agree with the score', () => {
@@ -272,19 +278,10 @@ test('check and characterization tasks render their own evidence and agree with 
   assert.equal(pack.score.gates.find((g) => g.id === 'red-green').ok, true);
   assert.ok(pack.tasks.every((t) => t.validation_ok));
   assert.deepEqual(warnings.filter((w) => w.file === 'TASKS.json'), []);
-  for (const id of ['impl', 'testes']) {
-    const body = panel(html, id);
-    assert.match(body, /Runnable documentation example/);
-    assert.match(body, /node example\.mjs/);
-    assert.match(body, /total = 2500/);
-    assert.match(body, /ANTES/);
-    assert.match(body, /DEPOIS/);
-    assert.match(body, /before: 3 contracts pass/);
-    assert.match(body, /after: 3 contracts pass/);
-    assert.doesNotMatch(body, /R→G ✗|sem evidência estruturada|>RED<|>GREEN</);
-  }
-  assert.match(panel(html, 'impl'), /Checks ✓/);
-  assert.match(panel(html, 'impl'), /Caracterização ✓/);
+  const body = panel(html, 'tasks');
+  for (const text of [/Runnable documentation example/, /node example\.mjs/, /total = 2500/, /Antes: passou<[\s\S]*before: 3 contracts pass/, /Depois: passou<[\s\S]*after: 3 contracts pass/, /Comportamento preservado <span class="chip ok">/, /Checagem <span class="chip ok">/])
+    assert.match(body, text);
+  assert.doesNotMatch(body, /falhou, como esperado|não registrado|Incompleto/);
 });
 
 test('invalid check and characterization evidence warns without requesting a synthetic RED', () => {
@@ -302,8 +299,8 @@ test('invalid check and characterization evidence warns without requesting a syn
   assert.ok(taskWarnings.some((w) => /checks válidos/.test(w.msg)));
   assert.ok(taskWarnings.some((w) => /caracterização válida/.test(w.msg)));
   assert.ok(taskWarnings.every((w) => !/RED/.test(w.msg)));
-  assert.match(panel(html, 'impl'), /Checks ✗/);
-  assert.match(panel(html, 'impl'), /Caracterização ✗/);
+  assert.equal((panel(html, 'tasks').match(/Sem prova de teste/g) || []).length, 2);
+  assert.match(panel(html, 'agora'), /Sem prova de teste: T-DOCS, T-REFACTOR/);
 });
 
 test('unapplied result files cannot override or enrich canonical task state', () => {
@@ -329,14 +326,13 @@ test('unapplied result files cannot override or enrich canonical task state', ()
   assert.equal(pack.tasks[1].validation_ok, true);
   const { html } = build(dir);
   assert.doesNotMatch(html, /STALE RED|STALE GREEN|stalecommit/);
-  assert.match(panel(html, 'impl'), /current example passed/);
+  assert.match(panel(html, 'tasks'), /current example passed/);
 });
 
 test('review KPI does not count SKIP as approval', () => {
   const dir = makePack({ ...FULL, 'reviews/spec.json': { axis: 'spec', verdict: 'SKIP', findings: [] } });
   const { html } = build(dir);
-  assert.match(panel(html, 'overview'), /Review<\/div><div class="kpi-value">2<span class="of">\/3<\/span>/);
-  assert.doesNotMatch(panel(html, 'score'), /Spec SKIP só/);
+  assert.match(panel(html, 'agora'), /Revisões aprovadas<\/span><span class="tile-value">2<span class="of"> de 3</);
   assert.equal(loadPack(dir).score.gates.find((g) => g.id === 'review').ok, false);
 });
 
@@ -345,7 +341,7 @@ test('malformed JSON warns and never crashes', () => {
   const { html, warnings } = build(dir);
   assert.ok(warnings.some((w) => w.file === 'TASKS.json' && /JSON inválido/.test(w.msg)));
   assert.ok(warnings.some((w) => w.file === 'coverage.json'));
-  assert.match(panel(html, 'impl'), /não registrado pelo pack/);
+  assert.match(panel(html, 'tasks'), /ainda não registrado/);
 });
 
 test('pack content is escaped (no script injection, no javascript: links)', () => {
@@ -365,9 +361,9 @@ test('pack content is escaped (no script injection, no javascript: links)', () =
 test('mermaid has an offline fallback and tabs are keyboard accessible', () => {
   const { html } = build(makePack(FULL));
   assert.match(html, /cdn\.jsdelivr\.net\/npm\/mermaid@11/);
-  assert.match(html, /offline\?/);
+  assert.match(html, /sem conexão/i);
   assert.match(html, /role="tablist"/);
-  assert.match(html, /aria-controls="panel-score"/);
+  assert.match(html, /aria-controls="panel-qualidade"/);
   assert.match(html, /ArrowRight/);
   assert.match(html, /prefers-color-scheme:dark/);
   assert.doesNotMatch(html, /<link[^>]+stylesheet/);

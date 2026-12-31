@@ -11,7 +11,7 @@ description: >
   Use para /make-me-happy ou /mmh e implementação de uma mudança definida;
   não para auditoria isolada, consulta sobre Git ou simples uso de worktrees.
 metadata:
-  version: 1.16.0
+  version: 1.17.0
   aliases: mmh
 ---
 
@@ -218,8 +218,8 @@ com o mesmo OUT recupera criação parcial. Mudança local não commitada é pre
 com erro explícito. Se o script adicionar `.worktrees/` ao `.gitignore`, mostre a
 alteração e inclua-a no commit apropriado. Não reverta alterações alheias. Dependência
 ignorada pelo Git (ex.: `node_modules`) não vai para a slice: instale ou ligue antes da
-suíte. Durante add/sync/merge o lock do pack fica preso; relatório e tasks esperam, o
-Slack não.
+suíte. Um add/sync/merge por vez, em lock próprio: durante os testes deles, relatório,
+tasks e Slack continuam.
 
 ## 3. Implementar e validar cada tarefa
 
@@ -240,8 +240,18 @@ medir novamente após a integração. Não contar testes duplicados em reexecuç
 O Oracle aplica cada resultado com `run-meta.mjs task --dir "$OUT" --result <arquivo>`:
 controle de versão por task, escrita atômica e regeneração do TASKS.md. Antes de retomar,
 `run-meta.mjs sync --dir "$OUT"` repara o espelho se houve interrupção.
-Essas mudanças também regeneram o HTML. Implementers publicam andamento parcial com
-`task-progress.mjs` ([protocolo](references/automatic-report.md)); relato não é evidência.
+Implementers publicam andamento parcial com `task-progress.mjs`; relato não é evidência.
+
+**O HTML acompanha a run evento a evento** ([protocolo](references/automatic-report.md)).
+Marque a task `IN_PROGRESS` **ao despachá-la** e aplique cada resultado assim que chegar, sem
+juntar vários. Os scripts registram o evento e refazem a página. O que roda por fora deles
+(suíte, cobertura, agente revisor) é anunciado antes, e o desfecho, depois:
+
+```bash
+node "$SKILL_ROOT/scripts/run-meta.mjs" event --dir "$OUT" --kind tests --state started --text "Suíte completa em execução"
+```
+
+Em paralelo, dê a cada trabalho o seu `--id`; sem isso, o fim de um encerra o outro.
 
 ```bash
 node "$SKILL_ROOT/scripts/worktrees.mjs" sync --root "$ROOT" --index 2 --out "$OUT" --test-cmd "$TEST_CMD"
@@ -263,7 +273,7 @@ Depois das alterações finais, capture snapshot e execute testes/contratos/cobe
 
 ```bash
 node "$SKILL_ROOT/scripts/run-meta.mjs" snapshot --dir "$OUT"
-# Execute TEST_CMD e cobertura; grave tests.json, coverage.json, immutability.json.
+# Anuncie com `event`, execute TEST_CMD e cobertura; grave tests.json, coverage.json, immutability.json.
 node "$SKILL_ROOT/scripts/run-meta.mjs" stamp --dir "$OUT" --file tests.json
 node "$SKILL_ROOT/scripts/run-meta.mjs" stamp --dir "$OUT" --file coverage.json
 node "$SKILL_ROOT/scripts/run-meta.mjs" stamp --dir "$OUT" --file immutability.json

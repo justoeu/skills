@@ -18,9 +18,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { readJson, writeJson, withPackLock, captureEvidence, attachEvidence, validEvidence, validSeal, isExcluded, isDirectCliInvocation } from './state-io.mjs';
+import { readJson, writeJson, withPackLock, PACK_LOCK_WAIT_MS, captureEvidence, attachEvidence, validEvidence, validSeal, isExcluded, isDirectCliInvocation } from './state-io.mjs';
 import { CI_FILE, ciConfig, ciStatus, git, onlyPack, readDelivery, remoteOf, remotesOf, rootOf, writeDelivery } from './ci-gate.mjs';
 import { refreshAfterMutation } from './build-report.mjs';
+import { ciEvent, ciWaiverEvent } from './events.mjs';
 
 const EXIT = { success: 0, 'not-required': 0, failure: 1, pending: 3, missing: 4 };
 const MAX_LOG = 400;
@@ -53,8 +54,8 @@ export function chooseCi(dir, { push, remote, reason = '', tokenFile, gitCredent
     }
     writeJson(file, meta);
     return meta.ci;
-  });
-  refreshAfterMutation(dir);
+  }, PACK_LOCK_WAIT_MS);
+  refreshAfterMutation(dir, { kind: 'ci', state: 'info', text: push === 'yes' ? 'Combinado: enviar ao remoto e esperar o CI ficar verde' : 'Combinado: sem push nesta run', detail: ci.reason });
   return ci;
 }
 
@@ -88,8 +89,8 @@ export function waiveCi(dir, reason, { final = false } = {}) {
     const next = attachEvidence(dir, decide(doc, !!doc && doc.sha === head && validEvidence(doc, now)), now);
     writeJson(path.join(dir, CI_FILE), next);
     return next;
-  });
-  refreshAfterMutation(dir);
+  }, PACK_LOCK_WAIT_MS);
+  refreshAfterMutation(dir, ciWaiverEvent(result));
   return result;
 }
 
@@ -292,6 +293,7 @@ export async function watchCi(dir, { seconds = 540, interval = 20, grace = 300, 
   const closed = final ? readJson(path.join(dir, CI_FILE), null) : null;
   const inherits = !!closed && (closed.sha === head || onlyPack(root, closed.sha, head));
 
+  let announced = same ? before.status : null;
   const save = async (status, checks, extra = {}) => {
     const doc = {
       status, sha: head, branch, remote: choice.remote, forge: remote.forge, url: checks.find((c) => c.state === status)?.url || checks[0]?.url || null,
@@ -301,7 +303,8 @@ export async function watchCi(dir, { seconds = 540, interval = 20, grace = 300, 
     if (final) writeDelivery(root, meta.run_id, doc);
     else {
       await whenFree(() => withPackLock(dir, () => writeJson(path.join(dir, CI_FILE), attachEvidence(dir, doc, evidence))), busy);
-      refreshAfterMutation(dir);
+      refreshAfterMutation(dir, status === announced ? null : ciEvent(doc));
+      announced = status;
     }
     return doc;
   };

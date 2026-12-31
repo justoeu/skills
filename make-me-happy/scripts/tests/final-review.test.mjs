@@ -165,7 +165,7 @@ test('código alterado depois do prepare recusa a gravação; depois da revisão
 test('achado anterior só sai corrigido ou retirado com motivo pelo revisor', (t) => {
   const { dir, prepare, review } = repo(t);
   assert.equal(review(reply({ verdict: 'REJECT', findings: [HIGH] })).ok, false);
-  assert.match(buildReport(dir).html, /Revisão final independente votou REJECT/);
+  assert.match(buildReport(dir).html, /Revisão final: reprovada por/);
   const next = prepare({ response: path.join(dir, 'TASKS.md').replace('TASKS.md', 'TASKS.json') });
   assert.equal(readJson(path.join(next.dir, 'previous.json')).findings[0].id, 'R-1');
   assert.ok(fs.existsSync(path.join(next.dir, 'response.md')));

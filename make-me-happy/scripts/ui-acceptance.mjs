@@ -23,6 +23,7 @@ import { spawn, spawnSync, execFile } from 'node:child_process';
 import net from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { writeJson, captureEvidence, attachEvidence, MAX_OUTPUT } from './state-io.mjs';
+import { publishEvent, resultEvent } from './events.mjs';
 
 // ---------------------------------------------------------------- helpers
 function arg(name, fallback) {
@@ -589,6 +590,7 @@ async function main() {
     let scope = buildUiScope(repoRoot, outDir, { base: arg('base', null) });
     if (started) scope = attachEvidence(outDir, scope, started);
     writeJson(path.join(outDir, 'hooks', 'ui-scope.json'), scope);
+    publishEvent(outDir, () => resultEvent('hooks/ui-scope.json', scope));
     console.log(
       `ui-scope → ui_touched=${scope.ui_touched}${scope.how ? ` (${scope.how})` : ''} · ${scope.screens.length} tela(s) declarada(s)${scope.e2e_runner ? ` · runner ${scope.e2e_runner}` : ''}`,
     );
@@ -602,6 +604,7 @@ async function main() {
     }
     const port = parseInt(arg('port', ''), 10) || null;
     bootApp(repoRoot, outDir, { cmd: c, port, healthcheck: arg('healthcheck', '/') }).then(({ ok, boot }) => {
+      publishEvent(outDir, { kind: 'ui', state: ok ? 'info' : 'failed', text: ok ? 'Aplicação no ar para a aceitação de UI' : 'A aplicação não subiu', detail: boot.error });
       if (ok) console.log(`boot ok → pid ${boot.pid} · ${boot.url} (${boot.started_ms}ms)`);
       else {
         console.error(`boot FAIL: ${boot.error}`);
@@ -621,7 +624,14 @@ async function main() {
       console.error('usage: ui-acceptance.mjs run-e2e --cmd "npx playwright test"');
       process.exit(2);
     }
-    const doc = runE2e(repoRoot, outDir, { cmd: c });
+    publishEvent(outDir, { kind: 'ui', state: 'started', id: 'e2e', text: 'Testes de ponta a ponta em execução' });
+    let doc;
+    try { doc = runE2e(repoRoot, outDir, { cmd: c }); }
+    catch (e) {
+      publishEvent(outDir, { kind: 'ui', state: 'failed', id: 'e2e', text: 'Os testes de ponta a ponta pararam com erro', detail: e.message });
+      throw e;
+    }
+    publishEvent(outDir, { kind: 'ui', state: doc.ok ? 'done' : 'failed', id: 'e2e', text: `Testes de ponta a ponta ${doc.ok ? 'passaram' : 'falharam'}` });
     console.log(`e2e ${doc.ok ? 'ok' : 'FAIL'} → exit ${doc.exit} · ${doc.duration_s}s (ui/e2e.json)`);
     if (!doc.ok) process.exit(1);
     return;
@@ -651,6 +661,7 @@ async function main() {
       console.error('nenhum spec para rodar');
       process.exit(2);
     }
+    publishEvent(outDir, { kind: 'ui', state: 'started', id: 'drive', text: `Conferindo ${specs.length} tela(s) no navegador` });
     const concurrency = Math.min(parseInt(arg('concurrency', '3'), 10) || 3, specs.length);
     try {
       const results = [];
@@ -669,11 +680,13 @@ async function main() {
       };
       await Promise.all(Array.from({ length: concurrency }, worker));
       const bad = results.filter((r) => !r.ok);
+      publishEvent(outDir, { kind: 'ui', state: bad.length ? 'failed' : 'done', id: 'drive', text: `Telas conferidas: ${results.length - bad.length} de ${results.length} aprovadas` });
       console.log(
         `drive: ${results.length - bad.length}/${results.length} jornada(s) APPROVE (concorrência ${concurrency})`,
       );
       if (bad.length) process.exit(1);
     } catch (e) {
+      publishEvent(outDir, { kind: 'ui', state: 'failed', id: 'drive', text: 'A conferência das telas parou com erro', detail: e.message });
       console.error(e.message);
       process.exit(1);
     }

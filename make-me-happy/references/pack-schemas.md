@@ -13,7 +13,8 @@ para fechamento: adote a run e reexecute suas verificações.
 | progress/T-id.json | Implementer via task-progress; relato parcial identificado/versionado |
 | report-watch.json | Monitor nativo/Node; backend, propriedade, último sucesso/erro |
 | report-watch-history/token.json | Monitor; confirmação terminal preservada ao reiniciar |
-| report.html | Gerador atômico, por evento e pelo monitor de dez minutos |
+| events.jsonl | events.mjs; histórico da run, uma linha por acontecimento, fora do selo |
+| report.html, report-version.js | Gerador atômico, por evento e pelo monitor de dez minutos |
 | worktrees.json | worktrees.mjs; nunca reconstruir sem conciliar Git |
 | tests.json, coverage.json, immutability.json | Oracle a partir da execução final; tests.json traz `cmd`, `ok`, `failed`, `passed` e `total`, e suíte sem teste executado não fecha |
 | reviews/axis.json + .md | Reviewer do eixo; Oracle carimba |
@@ -48,6 +49,15 @@ Steps: explore, planner, worktrees, implement, immutability, ui-acceptance, revi
 score, clean, project-gates, final-review. `final_reviewer` guarda a escolha do setup:
 `{"host":"Claude","llm":"GPT (Codex)"}` ou `{"host":"Claude","agent_only":true,"reason":"..."}`. Cada passo tem status in_progress|done|failed|skipped,
 started_at, finished_at quando aplicável e note opcional. Use `run-meta step`.
+
+## events.jsonl
+
+```json
+{"at":"ISO","run_id":"UUID","kind":"task","state":"done","text":"T-001 concluída: Exportar CSV","detail":"2 teste(s) adicionado(s)","task":"T-001","by":"Hefesto"}
+```
+
+Só acréscimo; não edite. `id` (opcional) casa o início e o fim de trabalhos paralelos. Valores de `kind` e `state` em [automatic-report](automatic-report.md).
+Linha cortada, sem data ou de outra run é ignorada. Pack fechado não recebe mais eventos.
 
 ## baseline.json
 

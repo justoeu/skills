@@ -166,7 +166,7 @@ test('F03/F08: complete verified run closes, reports history, and evidence edits
   assert.ok(validSeal(dir));
   assert.equal(inferNextStep(dir, []), 'closed');
   const html = buildReport(dir).html;
-  assert.ok(html.includes('Resultado histórico'));
+  assert.match(html, /Run fechada[\s\S]*mudanças posteriores no código não foram verificadas/);
   fs.appendFileSync(path.join(root, 'product.mjs'), '// later independent work\n');
   assert.equal(inferNextStep(dir, []), 'closed', 'historical close is not approval of later work');
   const tests = readJson(path.join(dir, 'tests.json'));

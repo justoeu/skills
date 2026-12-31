@@ -245,19 +245,19 @@ test('report renderiza a aba Hooks com achados, deps, waivers e verdict', () => 
     'hooks/waivers.json': { waivers: [{ hook: 'security', finding: 'S-1', reason: 'rede interna', at: NOW.toISOString() }] },
   });
   const { html } = buildReport(dir, { now: NOW });
-  const hooksPanelStart = html.indexOf('id="panel-hooks"');
+  const hooksPanelStart = html.indexOf('id="q-hooks"');
   assert.notEqual(hooksPanelStart, -1, 'painel hooks ausente');
-  const hooksHtml = html.slice(hooksPanelStart, html.indexOf('role="tabpanel"', hooksPanelStart + 20));
+  const hooksHtml = html.slice(hooksPanelStart, html.indexOf('id="q-ui"'));
   assert.match(hooksHtml, /Não reinventar a roda/);
   assert.match(hooksHtml, /hand-rolled zip64/);
   assert.match(hooksHtml, /stdlib archive\/zip/);
   assert.match(hooksHtml, /Dependências no escopo/);
   assert.match(hooksHtml, /undici/);
-  assert.match(hooksHtml, /Waivers/);
+  assert.match(hooksHtml, /Dispensados pelo usuário/);
   assert.match(hooksHtml, /rede interna/);
-  assert.match(hooksHtml, /FAIL/);
+  assert.match(hooksHtml, /Com problema/);
   // alerta na visão geral
-  assert.match(html, /Hook Não reinventar a roda: 1 achado\(s\) ≥ high aberto\(s\)/);
+  assert.match(html, /Não reinventar a roda: hand-rolled zip64/);
 });
 
 test('HOOK_IDS cobre os 7 hooks e o verdict lista todos', () => {

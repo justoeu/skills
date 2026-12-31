@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { aggregateVerdict, HOOK_IDS } from './hooks.mjs';
+import { outcome, publishEvent } from './events.mjs';
 import { finalReviewHistory, finalReviewStatus, resolvedFindings } from './final-review.mjs';
 import {
   captureEvidence,
@@ -18,6 +19,7 @@ import {
   validSeal,
   atomicWrite,
   withPackLock,
+  PACK_LOCK_WAIT_MS,
 } from './state-io.mjs';
 
 function arg(name, fallback) {
@@ -119,9 +121,6 @@ function readCoverage(dir) {
 }
 
 /** Resultado de um comando: true passou, false falhou, null não informado. */
-const outcome = (p) =>
-  p.ok === false || Number(p.exit_code) > 0 || Number(p.failed) > 0 ? false : p.ok === true || p.exit_code === 0 ? true : null;
-
 /** `sealed`: pack fechado antes de `ok` ser exigido em red e green. */
 export function taskValidation(t, { sealed = false } = {}) {
   const proof = (p) =>
@@ -392,13 +391,23 @@ export { renderTasksMd };
 
 if (path.basename(process.argv[1] || '') === 'score.mjs') {
   const dir = path.resolve(arg('dir', '.'));
-  const result = withPackLock(dir, () => {
+  const run = (fn) => {
+    try { return withPackLock(dir, fn, PACK_LOCK_WAIT_MS); }
+    catch (e) {
+      if (e.code !== 'MMH_BUSY') throw e;
+      // 1 quer dizer "não pode fechar"; aqui nada foi avaliado.
+      console.error(`pontuação não calculada: ${e.message}`);
+      process.exit(3);
+    }
+  };
+  const result = run(() => {
     const result = scorePack(dir);
     writeJson(path.join(dir, 'score.json'), result);
     const tasks = loadJson(path.join(dir, 'TASKS.json'), null);
     if (tasks) atomicWrite(path.join(dir, 'TASKS.md'), renderTasksMd(tasks));
     return result;
   });
+  publishEvent(dir, { kind: 'score', state: result.closable ? 'done' : 'info', text: `Pontuação ${result.score} de 10`, detail: result.closable ? 'pode fechar' : `${result.blockers.length} pendência(s)` });
   console.log(JSON.stringify(result, null, 2));
   if (!result.closable) process.exit(1);
 }

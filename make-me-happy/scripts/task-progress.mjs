@@ -2,7 +2,7 @@
 /** Worker-owned, informational progress. Never changes task completion or evidence. */
 import fs from 'node:fs';
 import path from 'node:path';
-import { readJson, writeJson, withPackLock, isDirectCliInvocation } from './state-io.mjs';
+import { readJson, writeJson, withPackLock, isDirectCliInvocation, PACK_LOCK_WAIT_MS } from './state-io.mjs';
 import { refreshAfterMutation } from './build-report.mjs';
 
 export function writeTaskProgress(dir, input) {
@@ -26,8 +26,9 @@ export function writeTaskProgress(dir, input) {
     }
     writeJson(path.join(dir, 'progress', `${task.id}.json`), progress);
     return progress;
-  });
-  refreshAfterMutation(dir);
+  }, PACK_LOCK_WAIT_MS);
+  refreshAfterMutation(dir, { kind: 'progress', state: result.blockers?.length ? 'blocked' : 'info', task: result.id,
+    text: `${result.id}: ${result.summary}`, detail: result.blockers?.join('; ') });
   return result;
 }
 
