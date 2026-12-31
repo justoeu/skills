@@ -49,6 +49,11 @@ score, clean, project-gates, final-review. `final_reviewer` guarda a escolha do 
 `{"host":"Claude","llm":"GPT (Codex)"}` ou `{"host":"Claude","agent_only":true,"reason":"..."}`. Cada passo tem status in_progress|done|failed|skipped,
 started_at, finished_at quando aplicável e note opcional. Use `run-meta step`.
 
+## baseline.json
+
+Só em projeto sem Git: `init` grava o hash de cada arquivo do início da run, e a revisão final compara com ele para
+saber o que mudou. Não edite nem apague.
+
 ## TASKS.json
 
 ```json
