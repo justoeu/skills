@@ -73,7 +73,7 @@ test('o gate exige a escolha, o push e o CI verde do código atual', async (t) =
   const doc = await s.watch();
   assert.equal(doc.status, 'success');
   assert.equal(s.gate().ok, true);
-  assert.throws(() => stampFile(s.dir, 'ci.json', captureEvidence(s.dir)), /ci-watch/);
+  for (const f of ['ci.json', path.join(s.dir, 'ci.json')]) assert.throws(() => stampFile(s.dir, f, captureEvidence(s.dir)), /ci-watch/);
   s.write('a.mjs', 'export const a = 2;\n');
   assert.match(s.gate().reasons.join(), /outro código/);
   await assert.rejects(s.watch(), /sem commit/);
