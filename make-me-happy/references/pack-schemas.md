@@ -246,7 +246,8 @@ Não declarar progresso de tarefas cuja entrega não foi validada.
 
 ## ci.json
 
-Escrito só por `ci-watch.mjs`; `stamp` o recusa. `status`: `success`, `failure`, `pending` ou `missing`. Traz `sha`,
+Escrito só por `ci-watch.mjs`; `stamp` o recusa. `status`: `success`, `failure`, `pending`, `missing`, `not-required`
+(projeto sem CI) ou `unverified` (dispensado sem consulta). Traz `sha`,
 `branch`, `url`, `checks[]` (`name`, `state`, `url`), `failed[]`, `attempts[]` (envios anteriores), `waiver` (decisão do
-usuário) e o carimbo do código. A escolha fica em `run-meta.ci`: `{push, remote, reason}` e a origem do acesso, nunca o
+usuário), `not_seen` (workflows que não rodaram neste commit) e o carimbo do código. A escolha fica em `run-meta.ci`: `{push, remote, host, pr_repo, reason}` e a origem do acesso, nunca o
 token. O resultado do push posterior ao close fica no diretório do Git, em `mmh-ci/<run_id>.json`.

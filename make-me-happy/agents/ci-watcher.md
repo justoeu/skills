@@ -15,7 +15,7 @@ commit, push nem merge, não edita o pack e não fala no Slack: quem posta é o 
 
    | Saída | Significa | Faça |
    |---|---|---|
-   | 0 | verde | avise o Oráculo e encerre |
+   | 0 | verde, projeto sem CI (`not-required`) ou falha já dispensada (`waiver`) | avise qual dos três, com `not_seen` se houver, e encerre |
    | 1 | vermelho | faça o diagnóstico abaixo e encerre |
    | 3 | ainda em execução | execute de novo; se um job está parado há 2 horas ou pede aprovação, avise e encerre |
    | 4 | nenhuma execução apareceu | avise e encerre |
@@ -33,4 +33,4 @@ Responda ao Oráculo só com:
   **já falhava antes** ou **infraestrutura**, com a prova;
 - a menor correção que você sugere.
 
-"Deve passar" não existe: sem a saída 0, o CI não está verde.
+"Deve passar" não existe: sem `status: success`, o CI não está verde.

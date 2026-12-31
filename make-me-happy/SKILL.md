@@ -103,7 +103,7 @@ misture os artefatos.
 | `final-review` | Code review completo por outro LLM ou outro agente (§6a) |
 | `ci` | Push e vigia até o CI ficar verde (§6b) |
 | `close` | Executar close e reconstruir HTML |
-| `closed` | Mostrar relatório histórico; não tratar como validação de mudanças posteriores. Com `historical_pack.delivery` diferente de `success`, falta conferir o último push (§7) |
+| `closed` | Mostrar relatório histórico; não tratar como validação de mudanças posteriores. Com `historical_pack.delivery` diferente de `success`, `not-required` e `waived`, falta conferir o último push (§7) |
 
 O campo `slack` vale junto com o próximo passo:
 

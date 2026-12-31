@@ -8,14 +8,15 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chooseCi, fetchChecks, summarize, waiveCi, watchCi } from '../ci-watch.mjs';
 import { ciStatus, parseRemote, readDelivery } from '../ci-gate.mjs';
-import { captureEvidence, readJson } from '../state-io.mjs';
+import { artifactIdentity, captureEvidence, readJson, writeJson } from '../state-io.mjs';
+import { resumeState } from '../resume.mjs';
 import { initRun, stampFile } from '../run-meta.mjs';
 
 const TOKEN = 'token-' + 'ficticio';
 const cli = fileURLToPath(new URL('../ci-watch.mjs', import.meta.url));
 
 /** Projeto com remoto em um Forgejo de mentira; `state.runs` é o que o servidor responde. */
-async function setup(t, { workflows = true } = {}) {
+async function setup(t, { workflows = true, sub = '' } = {}) {
   const top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mmh-ci-test-')));
   const state = { runs: [], statuses: [], auth: [], down: 0 };
   const server = http.createServer((req, res) => {
@@ -25,6 +26,8 @@ async function setup(t, { workflows = true } = {}) {
     if (state.down-- > 0) return send(502, {});
     if (req.headers.authorization !== `token ${TOKEN}`) return send(403, {});
     const p = url.pathname.replace('/api/v1/repos/o/r', '');
+    if (state.gone) return send(404, {});
+    if (p === '') return send(200, {});
     if (p === '/actions/runs') return send(200, { workflow_runs: state.runs.map((r, i) => ({ id: i + 1, workflow_id: 'ci.yml', trigger_event: 'push', html_url: `http://ci/${i + 1}`, commit_sha: url.searchParams.get('head_sha'), ...r })) });
     if (p.endsWith('/status')) return send(200, { statuses: state.statuses });
     if (p.endsWith('/jobs')) return send(200, [{ id: 7, name: 'testes', status: 'failure' }, { id: 8, name: 'lint', status: 'success' }]);
@@ -46,16 +49,22 @@ async function setup(t, { workflows = true } = {}) {
   git('init', '-q', '-b', 'feature/x');
   git('remote', 'add', 'origin', address);
   git('config', `url.${path.join(top, 'bare')}.insteadOf`, address);
-  write('spec.md', 'x');
+  write(path.join(sub, 'spec.md'), 'x');
   write('a.mjs', 'export const a = 1;\n');
   if (workflows) write('.forgejo/workflows/ci.yml', 'on: push\n');
-  const { dir } = initRun(root, { spec: 'spec.md' });
+  const { dir } = initRun(path.join(root, sub), { spec: 'spec.md' });
   const push = () => { git('add', '-A', '--', '.', ':(exclude)docs/impl'); git('commit', '-qm', 'x', '--allow-empty'); git('push', '-q', 'origin', 'HEAD'); };
   process.env.FORGEJO_TOKEN = TOKEN;
   t.after(() => { delete process.env.FORGEJO_TOKEN; });
-  const watch = (o) => watchCi(dir, { seconds: 1, interval: 0.02, grace: 0, ...o });
+  const watch = (o) => watchCi(dir, { seconds: 1, interval: 0.02, grace: 0, settle: 0, busy: 1, ...o });
   const gate = () => ciStatus(dir, captureEvidence(dir));
-  return { root, dir, git, write, push, watch, gate, state };
+  const seal = () => {
+    const meta = path.join(dir, 'run-meta.json');
+    writeJson(meta, { ...readJson(meta), status: 'closed', finished_at: '2026-12-01T00:00:00Z' });
+    writeJson(path.join(dir, 'closure.json'), { run_id: readJson(meta).run_id, artifact_hash: artifactIdentity(dir), closable: true });
+  };
+  const sendPack = () => { git('add', '-A'); git('commit', '-qm', 'pack'); git('push', '-q', 'origin', 'HEAD'); };
+  return { root, dir, git, write, push, watch, gate, state, seal, sendPack };
 }
 
 test('o gate exige a escolha, o push e o CI verde do código atual', async (t) => {
@@ -75,7 +84,7 @@ test('o gate exige a escolha, o push e o CI verde do código atual', async (t) =
   assert.equal(s.gate().ok, true);
   for (const f of ['ci.json', path.join(s.dir, 'ci.json')]) assert.throws(() => stampFile(s.dir, f, captureEvidence(s.dir)), /ci-watch/);
   s.write('a.mjs', 'export const a = 2;\n');
-  assert.match(s.gate().reasons.join(), /outro código/);
+  assert.match(s.gate().reasons.join(), /outro commit/);
   await assert.rejects(s.watch(), /sem commit/);
   assert.ok(!JSON.stringify(readJson(path.join(s.dir, 'run-meta.json'))).includes(TOKEN));
 });
@@ -120,7 +129,7 @@ test('sem execução não é verde; pendente devolve o controle; queda do servid
 
 test('sem push combinado, sem remoto ou sem workflow, o gate diz por que não se aplica', async (t) => {
   const none = await setup(t, { workflows: false });
-  assert.match(none.gate().reason, /sem workflow/);
+  assert.match(none.gate().reason, /sem CI configurado/);
   none.git('remote', 'remove', 'origin');
   assert.match(none.gate().reason, /sem remoto/);
   const s = await setup(t);
@@ -135,10 +144,11 @@ test('--final confere o último push fora do pack, e o commit que só tem o pack
   s.push();
   s.state.runs = [{ status: 'success' }];
   await s.watch();
+  await assert.rejects(s.watch({ final: true }), /depois do close/);
+  s.seal();
+  await assert.rejects(s.watch({ final: true }), /sem commit/, 'o pack ainda não foi enviado');
   const before = fs.readFileSync(path.join(s.dir, 'ci.json'), 'utf8');
-  s.git('add', '-A');
-  s.git('commit', '-qm', 'pack');
-  s.git('push', '-q', 'origin', 'HEAD');
+  s.sendPack();
   s.state.runs = [];
   assert.match((await s.watch({ final: true })).note, /só o pack mudou/);
   s.state.runs = [{ status: 'failure' }];
@@ -161,7 +171,7 @@ test('última execução vale: rerun, cancelada por outra mais nova e verificaç
   assert.equal(await of([run(1, 'success')], [{ context: 'ci', status: 'pending', target_url: '/o/r/actions/runs/1' }]), 'success');
   const gh = (o) => async (route) => {
     if (route.startsWith('/actions/runs')) return { workflow_runs: [{ id: 1, workflow_id: 9, event: 'push', name: 'CI', head_sha: 'abc', ...o }] };
-    if (route.includes('check-runs')) return { check_runs: [{ name: 'opcional', app: { slug: 'github-actions' }, status: 'completed', conclusion: 'failure' }] };
+    if (route.includes('check-runs')) return { check_runs: [{ name: 'opcional', details_url: 'https://github.com/o/r/actions/runs/1/job/5', status: 'completed', conclusion: 'failure' }] };
     return { statuses: [] };
   };
   const github = async (o) => summarize(await fetchChecks(gh(o), 'github', 'abc'));
@@ -188,4 +198,136 @@ test('endereços de remoto e códigos de saída', async (t) => {
   });
   assert.equal(code[0], 1, code[1]);
   assert.ok(!code[1].includes(TOKEN));
+});
+
+test('monorepo, remoto com outro nome e CI que não é Actions não escapam do gate', async (t) => {
+  const mono = await setup(t, { sub: 'apps/web' });
+  assert.match(mono.gate().reasons.join(), /pergunte ao usuário/);
+  const s = await setup(t);
+  s.git('remote', 'rename', 'origin', 'forja');
+  assert.match(s.gate().reasons.join(), /pergunte ao usuário/);
+  assert.throws(() => chooseCi(s.dir, { push: 'yes', remote: 'origim' }), /forja/);
+  assert.equal(chooseCi(s.dir, { push: 'yes' }).remote, 'forja', 'o único remoto é adotado');
+  assert.match(s.gate().reasons.join(), /faça push/);
+  const other = await setup(t, { workflows: false });
+  other.write('.woodpecker.yml', 'steps: []\n');
+  assert.match(other.gate().reasons.join(), /pergunte ao usuário/);
+  chooseCi(other.dir, { push: 'yes' });
+  other.push();
+  other.state.statuses = [{ context: 'woodpecker', status: 'failure' }];
+  assert.equal((await other.watch()).status, 'failure');
+});
+
+test('push combinado em projeto sem CI termina sozinho, com ou sem acesso ao servidor', async (t) => {
+  const s = await setup(t, { workflows: false });
+  chooseCi(s.dir, { push: 'yes' });
+  assert.equal(s.gate().ok, false);
+  s.push();
+  assert.equal((await s.watch()).status, 'not-required');
+  assert.deepEqual([s.gate().ok, s.gate().required], [true, false]);
+  delete process.env.FORGEJO_TOKEN;
+  assert.match((await s.watch()).note, /não consultado/);
+});
+
+test('verificação externa ou só parte dos workflows não vale como CI verde', async (t) => {
+  const s = await setup(t);
+  s.write('.forgejo/workflows/pr.yml', 'on: pull_request\n');
+  chooseCi(s.dir, { push: 'yes' });
+  s.push();
+  s.state.statuses = [{ context: 'deploy', status: 'success' }];
+  assert.equal((await s.watch()).status, 'missing');
+  s.state.runs = [{ status: 'success' }];
+  assert.equal((await s.watch({ grace: 300, seconds: 0.2 })).status, 'pending', 'pr.yml ainda pode aparecer');
+  setTimeout(() => { s.state.runs.push({ workflow_id: 'pr.yml', trigger_event: 'pull_request', status: 'failure' }); }, 100);
+  assert.equal((await s.watch({ grace: 300 })).status, 'failure');
+  s.state.runs.pop();
+  assert.deepEqual((await s.watch()).not_seen, ['pr.yml']);
+});
+
+test('novo commit pede nova conferência, mesmo com os mesmos arquivos', async (t) => {
+  const s = await setup(t);
+  chooseCi(s.dir, { push: 'yes' });
+  s.push();
+  s.state.runs = [{ status: 'success' }];
+  await s.watch();
+  assert.equal(s.gate().ok, true);
+  s.push();
+  assert.match(s.gate().reasons.join(), /outro commit/);
+});
+
+test('sem acesso, o usuário pode dispensar; desistir do push depois do vermelho também tem saída', async (t) => {
+  const s = await setup(t);
+  chooseCi(s.dir, { push: 'yes' });
+  s.push();
+  s.state.gone = true;
+  await assert.rejects(s.watch(), /não encontrado.*permissão/);
+  waiveCi(s.dir, 'usuário conferiu por fora');
+  assert.deepEqual([s.gate().ok, s.gate().status], [true, 'unverified']);
+  s.state.gone = false;
+  s.state.runs = [{ status: 'failure' }];
+  await s.watch();
+  s.write('a.mjs', 'export const a = 9;\n');
+  chooseCi(s.dir, { push: 'no', reason: 'usuário envia depois' });
+  assert.match(s.gate().reasons.join(), /dispensar/);
+  waiveCi(s.dir, 'usuário envia depois');
+  s.git('commit', '-qam', 'correção');
+  assert.equal(s.gate().ok, true);
+  assert.ok(readJson(path.join(s.dir, 'ci.json')).attempts.some((a) => a.status === 'failure'), 'o vermelho continua registrado');
+});
+
+test('a dispensa do fechamento vale para o commit do pack, mas não para uma falha nova', async (t) => {
+  const s = await setup(t);
+  chooseCi(s.dir, { push: 'yes' });
+  s.push();
+  s.state.runs = [{ status: 'failure' }];
+  await s.watch();
+  waiveCi(s.dir, 'usuário aceitou');
+  s.seal();
+  s.sendPack();
+  const state = () => resumeState(s.root).historical_pack.delivery;
+  assert.equal(state().status, 'not-checked');
+  assert.match((await s.watch({ final: true })).waiver.reason, /aceitou/);
+  assert.equal(state().status, 'waived');
+  s.state.runs = [{ status: 'failure', workflow_id: 'outro.yml' }];
+  s.git('commit', '-q', '--allow-empty', '-m', 'novo');
+  assert.equal(state().status, 'stale', 'outro commit depois da conferência');
+  s.git('push', '-q', 'origin', 'HEAD');
+  assert.equal((await s.watch({ final: true })).waiver, undefined);
+  assert.equal(state().status, 'failure');
+  waiveCi(s.dir, 'usuário aceitou o novo', { final: true });
+  assert.equal(state().status, 'waived');
+});
+
+test('o vigia espera o pack ficar livre, e o acesso não muda de servidor', async (t) => {
+  const s = await setup(t);
+  chooseCi(s.dir, { push: 'yes' });
+  s.push();
+  s.state.runs = [{ status: 'success' }];
+  const lock = path.join(s.dir, '.writer-lock');
+  writeJson(path.join(lock, 'owner-x.json'), { pid: process.pid, token: 'x' });
+  setTimeout(() => fs.rmSync(lock, { recursive: true, force: true }), 300);
+  assert.equal((await s.watch({ busy: 10 })).status, 'success');
+  const meta = path.join(s.dir, 'run-meta.json');
+  writeJson(meta, { ...readJson(meta), ci: { ...readJson(meta).ci, host: 'forja.example' } });
+  const asked = s.state.auth.length;
+  await assert.rejects(s.watch(), /combinado para forja\.example/);
+  assert.equal(s.state.auth.length, asked, 'nada foi enviado');
+});
+
+test('execução pulada, de outra branch, desconhecida ou do Gitea é lida pelo que é', async () => {
+  const of = async (runs, { statuses = [], checks = [], forge = 'forgejo' } = {}) => summarize(await fetchChecks(
+    async (route) => (route.startsWith('/actions/runs') ? { workflow_runs: runs } : route.includes('check-runs') ? { check_runs: checks } : { statuses }), forge, 'abc', 'feature/x'));
+  const gh = (id, conclusion, o) => ({ id, workflow_id: 1, name: 'CI', event: 'pull_request', head_branch: 'feature/x', head_sha: 'abc', status: 'completed', conclusion, html_url: `https://github.com/o/r/actions/runs/${id}`, ...o });
+  const lint = gh(9, 'success', { workflow_id: 2, event: 'push' });
+  assert.equal(await of([gh(1, 'failure'), gh(2, 'skipped'), lint], { forge: 'github' }), 'failure');
+  assert.equal(await of([gh(1, 'cancelled', { event: 'push' }), gh(2, 'skipped'), lint], { forge: 'github' }), 'failure');
+  assert.equal(await of([gh(1, 'failure', { event: 'push' }), gh(2, 'success', { event: 'push', head_branch: 'main' })], { forge: 'github' }), 'failure');
+  assert.equal(await of([lint], { forge: 'github', checks: [{ name: 'test', details_url: 'https://github.com/o/r/actions/runs/77/job/1', status: 'completed', conclusion: 'failure' }] }), 'failure');
+  const run = { id: 40, index_in_repo: 1, workflow_id: 'lint.yml', trigger_event: 'push', prettyref: 'feature/x', commit_sha: 'abc', status: 'success', html_url: 'https://f/o/r/actions/runs/1' };
+  assert.equal(await of([run], { statuses: [{ context: 'test (pull_request_target)', status: 'failure', target_url: '/o/r/actions/runs/2/jobs/0' }] }), 'failure');
+  assert.equal(await of([run], { statuses: [{ context: 'lint', status: 'pending', target_url: '/o/r/actions/runs/1/jobs/0' }] }), 'success');
+  const gitea = (id, file, status, conclusion) => ({ id, path: `${file}@refs/heads/feature/x`, event: 'push', head_branch: 'feature/x', head_sha: 'abc', status, conclusion });
+  assert.equal(await of([gitea(1, 'ci.yml', 'completed', 'success')]), 'success');
+  assert.equal(await of([gitea(1, 'ci.yml', 'completed', 'failure'), gitea(2, 'lint.yml', 'completed', 'success')]), 'failure');
+  assert.equal(await of([gitea(1, 'ci.yml', 'in_progress', null), gitea(2, 'lint.yml', 'completed', 'success')]), 'pending');
 });
