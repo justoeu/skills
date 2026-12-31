@@ -14,6 +14,7 @@ skills/
 ├── make-me-happy/        # implementa SDD; alias de invocação /mmh
 ├── atlas-docs/           # documentação interativa incremental da aplicação
 ├── sonar-swift-local/    # Swift/ObjC no SonarQube via instância local + plugin
+├── ssrf-csrf-sqli-check/ # bateria focada em SSRF, CSRF e injeção em query
 ├── scripts/
 │   ├── check-links.mjs   # exposição nos hosts: drift, --fix, --ensure
 │   └── tests/
@@ -97,6 +98,19 @@ A skill sobe uma instância **local** com o plugin `insideapp-fr/sonar-apple`, f
 | **Não faz** | Código morto (Periphery exige `.xcodeproj`); gate bloqueante — aqui é consultivo |
 
 Nunca instala o plugin em servidor compartilhado: ele usa o classloader do SonarQube, e incompatibilidade impede o servidor inteiro de subir.
+
+---
+
+### [`ssrf-csrf-sqli-check`](ssrf-csrf-sqli-check/SKILL.md)
+
+Bateria focada em três classes: **SSRF, CSRF e injeção em query** (SQL, NoSQL e ORM). Cada achado exige o caminho
+completo, da fonte ao sink, com a guarda ausente, passa por refutação e só fecha com teste que falha antes e passa depois.
+
+| | |
+|---|---|
+| **Quando** | Aprofundar uma dessas três classes em qualquer repositório |
+| **Comando** | `/ssrf-csrf-sqli-check` (delta) · `--full` · `ssrf\|csrf\|sqli` (uma lente) |
+| **Não faz** | Varredura ampla de segurança ou de qualidade |
 
 ---
 
@@ -200,6 +214,7 @@ e cada scan novo faz upsert + changelog (`NOVO`/`BREAK`/`DDL`/`DOC`).
 
 ```
 SDD validado  →  /mmh  (implementa; score 10 = pack, não done do repo)
+SSRF, CSRF ou SQLi a fundo  →  /ssrf-csrf-sqli-check
 código na branch  →  /ultra-deep-audit --delta  (caça regressão; inclui XSS, rota, limitador, segredo, SQLi, prompt, import)
 rota pública / cota  →  /abuse-audit   (fan-out, leitura sem teto, timeout; o limitador em si também está na Moira do ultra-deep)
 release  →  /ultra-deep-audit --full
