@@ -61,7 +61,8 @@ Responda só com este objeto JSON, sem texto em volta:
   `critical`.
 - Todo arquivo de `files` aparece em `files_reviewed`. Só os de `skippable` podem ir para
   `files_skipped`, com motivo. Liste como lido só o que você leu.
-- Caminho em `removed` foi declarado pela task e não existe: confira se foi mesmo removido e responda em `files_skipped`.
+- Caminho em `removed` foi apagado, e o conteúdo antigo não está no diff: confira se nada depende dele (lockfile inclusive) e responda
+  em `files_skipped`.
 - Em rodada seguinte, repita ID e título de cada achado, dê ID novo a assunto novo e responda por **todos** os achados anteriores. Confira cada
   um no código atual: `fixed` se foi corrigido; `withdrawn`, com o motivo em `reason`, se você
   verificou que ele não procede. Contestação é argumento, não prova: confira antes de retirar.

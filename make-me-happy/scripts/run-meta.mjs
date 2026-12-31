@@ -15,7 +15,7 @@ import {
   artifactIdentity,
 } from './state-io.mjs';
 import { scorePack, renderTasksMd } from './score.mjs';
-import { mergeAuthors } from './final-review.mjs';
+import { mergeAuthors, saveBaseline } from './final-review.mjs';
 import { buildArchMapFromAtlas } from './hooks.mjs';
 import { STEPS, STEP_STATUS } from './steps.mjs';
 import { refreshAfterMutation } from './build-report.mjs';
@@ -119,6 +119,7 @@ export function initRun(
     steps: {},
   };
   writeJson(metaFile(dir), meta);
+  saveBaseline(root, dir);
   const map = buildArchMapFromAtlas(root);
   const tracked =
     git.status === 0 ? spawnSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' }).stdout.trim() : null;
@@ -164,6 +165,10 @@ export function updateTask(dir, result) {
     if (patch.status && !['OPEN', 'IN_PROGRESS', 'DONE', 'BLOCKED'].includes(patch.status))
       throw new Error('invalid task status');
     if ('authors' in patch) patch.authors = mergeAuthors(row.authors, patch.authors);
+    // Correção posterior acrescenta: o que a task já tinha tocado continua dela.
+    for (const [key, same] of [['files', (x) => x], ['commits', (x) => x?.sha ?? x]])
+      if (Array.isArray(patch[key]) && Array.isArray(row[key]))
+        patch[key] = [...row[key].filter((old) => !patch[key].some((n) => same(n) === same(old))), ...patch[key]];
     Object.assign(row, patch, { version: (row.version || 0) + 1 });
     writeJson(path.join(dir, 'TASKS.json'), doc);
     syncTasks(dir);
@@ -181,7 +186,7 @@ export function stampFile(dir, file, snapshot) {
     if (!snapshot) throw new Error('snapshot captured before verification is required');
     const target = within(dir, file),
       doc = readJson(target);
-    if (/^reviews\/final(-scope)?\.json$/.test(path.normalize(file)))
+    if (/^reviews\/final(-scope)?\.json$/i.test(path.relative(path.resolve(dir), target)))
       throw new Error('a revisão final é carimbada por final-review.mjs prepare e record');
     if (path.normalize(file) === 'ci.json') throw new Error('ci.json é gravado por ci-watch.mjs');
     if (!doc || Array.isArray(doc)) throw new Error('evidence artifact must be a JSON object');
