@@ -13,7 +13,7 @@
  * advise e plan-units recebem um --exclude por arquivo de segredo; os nomes saem em stderr, para constar no
  * relatório como não lidos. build-packet não aceita exclusão: se a mudança toca um desses arquivos, nada é
  * gravado e o status é 12, para o usuário decidir; com o sim dele, repita com --user-allowed-secrets.
- * cross-unit --history lê diffs antigos: harness/guard.cjs faz o seletor de commits ignorar esses arquivos.
+ * cross-unit lê documentos do projeto e, com --history, diffs antigos: harness/guard.cjs tira esses arquivos dos dois.
  */
 
 const fs = require("fs");
@@ -105,4 +105,4 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { EXIT_SECRETS, isSecretFile, prepare };
+module.exports = { EXIT_SECRETS, isSecretFile, pointsToSecret, prepare };

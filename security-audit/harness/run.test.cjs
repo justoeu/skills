@@ -141,6 +141,22 @@ test("histórico: o diff antigo de um arquivo de segredo não entra no prompt", 
   assert.ok(!text.includes(VALUE));
 });
 
+test("rodada 1 de cross-unit não lê documento com nome de segredo", (t) => {
+  const f = fixture(t);
+  f.write("docs/credentials.txt", `The admin password must always be ${VALUE} on every host.\n`);
+  f.write("docs/security.md", "Every request must always be authorized by the session token.\n");
+  f.commit();
+  assert.equal(run(f.repo, "plan-units", "--repo", ".", "--out", f.out).status, 0);
+  const report = path.join(f.base, "findings.json");
+  fs.writeFileSync(report, JSON.stringify({ findings: [] }));
+  const out = path.join(f.base, "round1");
+  const r = run(f.repo, "cross-unit", "--report", report, "--plan", path.join(f.out, "plan.json"), "--out", out, "--repo", ".");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(written(out), /authorized by the session/);
+  assert.ok(!written(out).includes(VALUE));
+  assert.match(r.stderr, /credentials\.txt/);
+});
+
 test("build-packet: segredo que só teria o nome no pacote não impede a revisão; com o sim do usuário, segue", (t) => {
   const f = fixture(t);
   f.commit();
