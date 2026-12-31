@@ -16,6 +16,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   readJson, writeJson, atomicWrite, withPackLock, captureEvidence, attachEvidence,
   validEvidence, isExcluded, productFiles, digest,
@@ -47,8 +48,8 @@ const FAMILIES = [
 ];
 const TOOLS = /\b(google antigravity|antigravity|agy|opencode|(github )?copilot|cursor|windsurf|aider|cline|kilo( code)?|claude code|codex( cli)?)\b/g;
 // Intermediários: recebem o código, mas não são o fornecedor do modelo.
-const ROUTER = /^\s*(openrouter|together(?:ai)?|fireworks(?:-ai)?|groq|bedrock|vertex(?:-ai)?|azure|ollama|litellm|replicate|huggingface)\s*\/\s*/;
-const VIA = /\b(openrouter|together(?:\.?ai|(?=\s*\/))|fireworks|groq|bedrock|vertex|azure|ollama|litellm|replicate|hugging ?face|copilot|cursor|windsurf)\b/;
+const ROUTER = /^\s*(openrouter|together|fireworks|groq|bedrock|vertex|azure|ollama|litellm|replicate|huggingface|github[-_ ]?copilot)([-_. ]?ai)?\s*\/\s*/;
+const VIA = /\b(openrouter|together(?= ?(?:ai\b|\/))|fireworks|groq|bedrock|vertex|azure|ollama|litellm|replicate|hugging ?face|copilot|cursor|windsurf)(?![a-z])/;
 // Ferramentas que, sem outro modelo citado, usam o do próprio fornecedor.
 const NATIVE = [['claude', /\bclaude code\b/], ['openai', /\bcodex\b/]];
 
@@ -62,7 +63,7 @@ export function llmFamily(llm) {
 }
 
 /** Quem recebe o código: o intermediário, se houver, e o fornecedor do modelo. */
-const recipient = (llm) => `${text(llm).toLowerCase().match(VIA)?.[1].replace(/[ .]/g, '') || 'direto'}/${llmFamily(llm)}`;
+const recipient = (llm) => `${text(llm).toLowerCase().replace(/[-_. ]+/g, ' ').match(VIA)?.[1].replace(' ', '') || 'direto'}/${llmFamily(llm)}`;
 
 export function validAuthors(authors) {
   return Array.isArray(authors) && authors.length > 0 && authors.every((a) => text(a?.agent) && llmFamily(a?.llm));
@@ -109,7 +110,8 @@ function authorized(choice, llm) {
   if (!choice) return 'escolha do revisor não registrada: pergunte ao usuário e execute choose';
   return [choice.host, choice.llm].some((l) => l && recipient(l) === recipient(llm))
     ? null
-    : `${llm} não foi autorizado pelo usuário para receber o código; pergunte e execute choose de novo`;
+    : `${llm} não foi autorizado pelo usuário para receber o código (destino ${recipient(llm)}; autorizado: ${[choice.host, choice.llm].filter(Boolean).map(recipient).join(', ')}). ` +
+      'Se é o mesmo revisor, repita em --llm o nome usado no choose; se não, pergunte e execute choose de novo';
 }
 
 function isOracle(dir, name) {
@@ -182,22 +184,35 @@ function isVendored(f, all) {
 const isBinary = (buffer) => buffer.subarray(0, 8000).includes(0);
 const isBinaryFile = (full) => !!fs.lstatSync(full, { throwIfNoEntry: false })?.isFile() && isBinary(fs.readFileSync(full));
 
-/** Quais destes arquivos eram binários em `base`, lidos de uma vez. Nome com quebra de linha conta como texto. */
+const HEAD_BYTES = 64 * 1024;
+const BATCH_BYTES = 32 * 1024 * 1024;
+/** Quais destes arquivos eram binários em `base`. Lê em lotes limitados; de arquivo grande, só o começo. */
 function binaryAt(root, base, files) {
-  const names = files.filter((f) => !f.includes('\n'));
+  const spec = (f) => `${base}:./${f}`;
+  const names = files.filter((f) => !f.includes('\n')); // nome com quebra de linha conta como texto
   if (!names.length) return [];
-  const r = spawnSync('git', ['cat-file', '--batch'], { cwd: root, maxBuffer: MAX_OUTPUT, input: names.map((f) => `${base}:./${f}\n`).join('') });
-  if (r.status !== 0) throw new Error(`git cat-file falhou: ${r.error?.message || r.stderr}`);
-  let at = 0;
-  return names.filter(() => {
-    const end = r.stdout.indexOf(10, at);
-    const size = Number(r.stdout.subarray(at, end).toString().match(/ blob (\d+)$/)?.[1] ?? NaN);
-    at = end + 1;
-    if (Number.isNaN(size)) return false;
-    const content = r.stdout.subarray(at, at + size);
-    at += size + 1;
-    return isBinary(content);
-  });
+  const info = git(root, ['cat-file', '--batch-check=%(objecttype) %(objectsize)'], { input: names.map((f) => `${spec(f)}\n`).join('') }).split('\n');
+  const blobs = names.map((file, i) => ({ file, size: Number(info[i]?.match(/^blob (\d+)$/)?.[1] ?? NaN) })).filter((b) => !Number.isNaN(b.size));
+  const found = blobs.filter((b) => b.size > BATCH_BYTES / 8)
+    .filter((b) => isBinary(spawnSync('git', ['cat-file', 'blob', spec(b.file)], { cwd: root, maxBuffer: HEAD_BYTES }).stdout || Buffer.alloc(0)));
+  const lots = [];
+  let room = 0;
+  for (const b of blobs.filter((x) => x.size <= BATCH_BYTES / 8)) {
+    if (b.size > room || !lots.length) { lots.push([]); room = BATCH_BYTES; }
+    lots.at(-1).push(b);
+    room -= b.size;
+  }
+  for (const lot of lots) {
+    const r = spawnSync('git', ['cat-file', '--batch'], { cwd: root, maxBuffer: MAX_OUTPUT, input: lot.map((b) => `${spec(b.file)}\n`).join('') });
+    if (r.status !== 0) throw new Error(`git cat-file falhou: ${r.error?.message || r.stderr}`);
+    let at = 0;
+    for (const b of lot) {
+      const start = r.stdout.indexOf(10, at) + 1;
+      if (isBinary(r.stdout.subarray(start, start + b.size))) found.push(b);
+      at = start + b.size + 1;
+    }
+  }
+  return found.map((b) => b.file);
 }
 
 /** Ponto de partida do diff. Com `ref` (base do PR), usa o merge-base, como o próprio PR. */
@@ -221,21 +236,38 @@ function diffBase(root, dir, meta, ref) {
   return base;
 }
 
+export const BASELINE = 'baseline.json';
+const fileHashes = (root, files) => Object.fromEntries(files.map((f) => {
+  const full = path.join(root, f);
+  const stat = fs.lstatSync(full, { throwIfNoEntry: false });
+  const body = stat?.isSymbolicLink() ? fs.readlinkSync(full) : stat?.isFile() ? fs.readFileSync(full) : '';
+  return [f, createHash('sha256').update(body).digest('hex')];
+}));
+/** Projeto sem Git: o retrato do início da run é o que permite saber depois o que mudou. */
+export function saveBaseline(root, dir) {
+  if (git(root, ['rev-parse', '--git-dir'], { fails: true }) !== null) return;
+  writeJson(path.join(dir, BASELINE), { files: fileHashes(root, productFiles(root, dir)) });
+}
+
 function scopeOf(root, dir, meta, ref) {
   if (git(root, ['rev-parse', '--git-dir'], { fails: true }) === null) {
     if (ref) throw new Error('--base exige Git');
     const all = productFiles(root, dir);
-    // Sem diff, a lista das tasks só vale se todas declararam caminhos do projeto; senão, tudo.
-    const inside = (f) => text(f) && !path.isAbsolute(f) && !/^\.\.(\/|$)/.test(path.normalize(f));
-    const tasks = taskList(dir).map((t) => ({ id: t.id, files: asList(t.files), ok: asList(t.files).length > 0 && asList(t.files).every(inside) }));
-    const declared = [...new Set(tasks.filter((t) => t.ok).flatMap((t) => t.files.map((f) => path.normalize(f))))].sort();
-    const known = tasks.length > 0 && tasks.every((t) => t.ok) && declared.some((f) => all.includes(f));
-    const files = known ? declared : all;
-    // Declarado e ausente: removido pela task ou nome errado. Entra no escopo para o revisor dizer qual dos dois.
-    const removed = files.filter((f) => !all.includes(f));
+    const binaryOf = (files) => files.filter((f) => isBinaryFile(path.join(root, f)));
+    const before = readJson(path.join(dir, BASELINE), null)?.files;
+    if (before) {
+      const now = fileHashes(root, all);
+      const files = [...new Set([...Object.keys(before), ...all])].filter((f) => before[f] !== now[f]).sort();
+      return { base: null, head: null, files, removed: files.filter((f) => !(f in now)), patch: null, binary: binaryOf(files) };
+    }
+    // Run aberta antes do retrato inicial: a lista das tasks só vale se todas declararam arquivos que existem; senão, tudo.
+    const tasks = taskList(dir).map((t) => ({ id: t.id, files: asList(t.files).map((f) => path.normalize(String(f))) }));
+    const bad = tasks.filter((t) => !t.files.length || !t.files.every((f) => all.includes(f)));
+    const known = tasks.length > 0 && !bad.length;
+    const files = known ? [...new Set(tasks.flatMap((t) => t.files))].sort() : all;
     return {
-      base: null, head: null, files, removed, patch: null, binary: files.filter((f) => isBinaryFile(path.join(root, f))),
-      warning: known ? null : `sem Git e sem files válidos nas tasks (${some(tasks.filter((t) => !t.ok).map((t) => String(t.id))) || 'nenhum arquivo existe'}): a revisão cobre o projeto inteiro`,
+      base: null, head: null, files, patch: null, binary: binaryOf(files),
+      warning: known ? null : `sem Git, sem retrato inicial e sem files válidos nas tasks (${some(bad.map((t) => String(t.id))) || 'nenhuma task'}): a revisão cobre o projeto inteiro`,
     };
   }
   const head = git(root, ['rev-parse', '--verify', '--quiet', 'HEAD'], { fails: true })?.trim();
@@ -257,6 +289,7 @@ function scopeOf(root, dir, meta, ref) {
     base, head,
     files,
     binary,
+    removed: dropped,
     patch: (omit) => git(root, ['diff', '--text', ...DIFF, base, 'HEAD', '--', '.', ':(exclude)docs/impl/make-me-happy', ...[...omit, ...binary, ...dropped].map((f) => `:(exclude,literal)${f}`)]),
   };
 }
@@ -271,8 +304,11 @@ export function prepareReview(dir, { base: ref, response } = {}) {
   if (!files.length) throw new Error('nenhum arquivo do produto mudou desde a base; confira --base');
   const product = productFiles(root, dir);
   const omitted = [...new Set([...product, ...files])].filter(isSecretFile).sort();
-  const all = new Set([...product, ...files]);
-  const skippable = files.filter((f) => omitted.includes(f) || binary.includes(f) || removed.includes(f) || isGenerated(f, all));
+  const present = new Set(product);
+  const withRemoved = new Set([...product, ...files]);
+  // O manifesto apagado só vale para a pasta apagada com ele: código que ficou em vendor/ se revisa.
+  const generated = (f) => isGenerated(f, present.has(f) ? present : withRemoved);
+  const skippable = files.filter((f) => omitted.includes(f) || binary.includes(f) || removed.includes(f) || generated(f));
 
   const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'mmh-final-review-'));
   for (const f of product) {

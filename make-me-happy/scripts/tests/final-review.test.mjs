@@ -63,8 +63,11 @@ test('só o LLM autorizado pelo usuário recebe e revisa o código', (t) => {
   chooseReviewer(dir, { host: 'Claude', llm: 'Grok' });
   assert.match(check().reasons.join(), /não foi autorizado/);
   chooseReviewer(dir, { host: 'Claude', llm: 'GPT' });
-  for (const llm of ['openrouter/openai/gpt-5', 'GPT-5 (OpenRouter)', 'GPT-5 via OpenRouter', 'GitHub Copilot (GPT-5)'])
-    assert.throws(() => review(reply(), { agent: 'Juiz', llm }), /não foi autorizado/, llm);
+  for (const llm of ['openrouter/openai/gpt-5', 'GPT-5 (OpenRouter)', 'GPT-5 via OpenRouter', 'GitHub Copilot (GPT-5)', 'GPT-5 (Together AI)', 'azure_ai/gpt-5', 'github_copilot/gpt-5'])
+    assert.throws(() => review(reply(), { agent: 'Juiz', llm }), /não foi autorizado.*autorizado: .*direto\/openai/, llm);
+  chooseReviewer(dir, { host: 'Claude', llm: 'together/openai/gpt-5' });
+  assert.equal(review(reply(), { agent: 'Juiz', llm: 'GPT-5 (Together.ai)' }).ok, true, 'o mesmo destino, escrito de outro jeito');
+  chooseReviewer(dir, { host: 'Claude', llm: 'GPT' });
   assert.throws(() => chooseReviewer(dir, { host: 'Claude', llm: 'ollama/phi4' }), /intermediário\/fornecedor\/modelo/);
 });
 
@@ -99,6 +102,8 @@ test('sem autores registrados não há como provar independência; correção n�
   doc.tasks[0].authors = [{ agent: 'Bigorna-1', llm: 'OpenCode' }];
   writeJson(file, doc);
   assert.deepEqual(patch([CLAUDE], 1).authors, [CLAUDE], 'autor sem modelo pode ser completado');
+  const fix = updateTask(dir, { id: 'T-1', expected_version: 2, patch: { files: ['src/a.mjs', 'src/c.mjs'], commits: [{ sha: 'f'.repeat(40) }] } });
+  assert.deepEqual([fix.files, fix.commits.length], [['src/novo.mjs', 'src/a.mjs', 'src/c.mjs'], 2], 'a correção acrescenta arquivos e commits');
 });
 
 test('código-fonte sem leitura é recusado; só gerado, binário ou retido se dispensa, com motivo', (t) => {
@@ -140,7 +145,7 @@ test('aprovação antiga não revive com prepare novo, nem com stamp', (t) => {
   prepare();
   assert.match(check().reasons.join(), /anterior à última alteração/);
   assert.throws(() => stampFile(dir, 'reviews/final.json', captureEvidence(dir)), /prepare e record/);
-  assert.throws(() => stampFile(dir, 'reviews//final.json', captureEvidence(dir)), /prepare e record/);
+  for (const f of ['reviews//final.json', path.join(dir, 'reviews/final.json')]) assert.throws(() => stampFile(dir, f, captureEvidence(dir)), /prepare e record/);
   const file = path.join(dir, 'reviews/final.json');
   writeJson(file, attachEvidence(dir, readJson(file), captureEvidence(dir)));
   assert.match(check().reasons.join(), /anterior à última alteração/, 'carimbo refeito à mão também não vale');

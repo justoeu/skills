@@ -40,17 +40,22 @@ test('run sem commit inicial ou sem Git também exige leitura', (t) => {
   const p = plain.prepare();
   assert.deepEqual([p.files, fs.existsSync(path.join(p.dir, 'diff.patch')), fs.existsSync(path.join(p.dir, 'repo/src/a.mjs'))], [FILES, false, true]);
   assert.throws(() => recordReview(plain.dir, reply({ files_reviewed: [] }), JUIZ), /incompleta/);
+  // As tasks podem errar ou omitir nomes: vale o retrato do início da run.
   const file = path.join(plain.dir, 'TASKS.json');
   const doc = readJson(file);
-  writeJson(file, { tasks: [...doc.tasks, { id: 'T-2', title: 'sem files', status: 'DONE' }] });
-  const whole = plain.prepare();
-  assert.ok(whole.files.includes('spec.md'), 'task sem files: revisa tudo');
-  assert.match(whole.warning, /T-2/);
-  writeJson(file, { tasks: [...doc.tasks, { id: 'T-2', title: 'remove', status: 'DONE', files: ['./src/velho.mjs'] }] });
-  const less = plain.prepare();
-  assert.ok(!less.files.includes('spec.md'), 'arquivo removido não traz o projeto inteiro');
-  assert.deepEqual(less.removed, ['src/velho.mjs']);
-  assert.ok(less.files.includes('src/velho.mjs') && less.skippable.includes('src/velho.mjs'));
+  writeJson(file, { tasks: [{ ...doc.tasks[0], files: ['src/', 'src/noov.mjs'] }] });
+  plain.write('src/sub/x.mjs', 'export const x = 1;\n');
+  fs.rmSync(path.join(plain.root, 'spec.md'));
+  plain.write('spec.md', 'contrato novo');
+  fs.rmSync(path.join(plain.root, '.gitignore'));
+  const q = plain.prepare();
+  assert.deepEqual([q.files, q.removed, q.skippable], [['.gitignore', 'spec.md', ...FILES, 'src/sub/x.mjs'], ['.gitignore'], ['.gitignore']]);
+  // Run aberta antes do retrato: a lista das tasks, se todas existirem; senão, tudo, com aviso.
+  fs.rmSync(path.join(plain.dir, 'baseline.json'));
+  assert.match(plain.prepare().warning, /T-1/);
+  assert.ok(plain.prepare().files.includes('spec.md'));
+  writeJson(file, { tasks: [{ ...doc.tasks[0], files: ['./src/a.mjs'] }] });
+  assert.deepEqual(plain.prepare().files, ['src/a.mjs']);
 });
 
 test('código chamado de vendor ou de binário não é dispensável; binário de verdade é', (t) => {
@@ -117,10 +122,11 @@ test('remover vendor/ não obriga a ler cada arquivo apagado; código apagado, s
     for (let i = 0; i < 30; i++) write(`third/vendor/p/f${i}.go`, 'package p // vendorizado\n');
     write('src/velho.mjs', 'export const antigo = 1;\n');
     write('velho.bin', Buffer.from([1, 0, 2]));
+    write('grande.bin', Buffer.alloc(9 * 1024 * 1024));
   } });
   const meta = path.join(dir, 'run-meta.json');
   writeJson(meta, { ...readJson(meta), base: git('rev-parse', 'HEAD') });
-  for (const f of ['third', 'src/velho.mjs', 'velho.bin']) fs.rmSync(path.join(root, f), { recursive: true });
+  for (const f of ['third', 'src/velho.mjs', 'velho.bin', 'grande.bin']) fs.rmSync(path.join(root, f), { recursive: true });
   write('src/novo2.mjs', 'export const z = 1;\n');
   commit('remove vendor');
   const p = prepare();
@@ -128,4 +134,18 @@ test('remover vendor/ não obriga a ler cada arquivo apagado; código apagado, s
   const patch = fs.readFileSync(path.join(p.dir, 'diff.patch'), 'utf8');
   assert.match(patch, /-export const antigo/);
   assert.doesNotMatch(patch, /vendorizado/);
+  assert.ok(p.removed.includes('third/vendor/modules.txt') && !p.removed.includes('src/velho.mjs'), 'o revisor sabe o que saiu do patch');
+});
+
+test('apagar só o manifesto não torna dispensável o código que ficou em vendor/', (t) => {
+  const { root, dir, git, write, commit, prepare } = repo(t, { change: ({ write }) => {
+    write('vendor/modules.txt', '# x\n');
+    write('vendor/lib/x.go', 'package lib\n');
+  } });
+  const meta = path.join(dir, 'run-meta.json');
+  writeJson(meta, { ...readJson(meta), base: git('rev-parse', 'HEAD') });
+  fs.rmSync(path.join(root, 'vendor/modules.txt'));
+  write('vendor/lib/x.go', 'package lib // agora é nosso\n');
+  commit('assume vendor');
+  assert.deepEqual(prepare().skippable.includes('vendor/lib/x.go'), false);
 });

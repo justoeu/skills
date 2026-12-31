@@ -50,7 +50,8 @@ node "$F" prepare --dir "$OUT"            # devolve `dir` (a pasta REVIEW) e `re
 
 `prepare` fixa no pack a base, a lista de arquivos e a evidência do código. REVIEW é uma cópia
 temporária com `instructions.md`, `scope.json`, `diff.patch`, `spec.md` e `repo/`. Da segunda rodada em
-diante, leva também `previous.json`.
+diante, leva também `previous.json`. Sem Git, o escopo sai do retrato que `init` grava em `baseline.json`; run mais
+antiga usa os `files` das tasks e, se faltarem, o projeto inteiro (`warning`).
 
 A cópia não tem `.git`, arquivos ignorados nem links. Arquivos com **nome** típico de segredo ficam
 retidos em `omitted`; o conteúdo dos demais não é examinado. Antes de enviar a outro provedor,
