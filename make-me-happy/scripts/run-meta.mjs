@@ -9,6 +9,7 @@ import {
   writeJson,
   atomicWrite,
   withPackLock,
+  withSlackLock,
   captureEvidence,
   attachEvidence,
   artifactIdentity,
@@ -139,8 +140,16 @@ export function updateTask(dir, result) {
   const applied = withPackLock(dir, () => {
     const doc = readJson(path.join(dir, 'TASKS.json'));
     if (!Array.isArray(doc?.tasks)) throw new Error('TASKS.json missing');
+    if (!result || typeof result !== 'object' || Array.isArray(result))
+      throw new Error('invalid task result: expected JSON object { id, expected_version, patch }');
+    if (typeof result.id !== 'string' || !result.id.trim()) {
+      const hint = result.task_id ? "; found 'task_id' — use 'id'" : '';
+      throw new Error(
+        `invalid task result: missing string 'id'${hint}; expected { id, expected_version, patch }`,
+      );
+    }
     const row = doc.tasks.find((t) => t.id === result.id);
-    if (!row) throw new Error('unknown task');
+    if (!row) throw new Error(`unknown task: ${result.id}`);
     if (!Number.isInteger(result.expected_version) || result.expected_version !== (row.version || 0))
       throw new Error('stale task result; re-read this task before applying');
     const patch = result.patch;
@@ -187,7 +196,8 @@ export function closeRun(dir) {
     // Redige paths da máquina ANTES do selo: o hash de closure cobre o estado
     // já redigido e o pack compartilhado não expõe nada da máquina local.
     const redactCtx = { repoRoot: meta.repo_root };
-    const redacted = redactPack(dir, redactCtx);
+    // O slack.json tem lock próprio: sem ele, uma mensagem gravada agora se perderia.
+    const redacted = withSlackLock(dir, () => redactPack(dir, redactCtx));
     result.evidence = redactValue(result.evidence ?? [], redactCtx);
     result.blockers = redactValue(result.blockers ?? [], redactCtx);
     const sealed = readJson(metaFile(dir));

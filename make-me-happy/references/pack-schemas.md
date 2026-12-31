@@ -24,6 +24,7 @@ para fechamento: adote a run e reexecute suas verificações.
 | hooks/waivers.json | hooks.mjs waive, somente por decisão do usuário |
 | hooks/verdict.json, score.json | Derivados; não são autoridade sobre o estado atual |
 | project-gates.json, tracking.json | Oracle; carimbo da revisão verificada |
+| slack.json | slack-thread.mjs; conversa da run, fora do selo |
 | closure.json | run-meta close após verificação; selo histórico |
 
 ## run-meta.json
@@ -93,6 +94,22 @@ reserva o pack desde `starting` e impede callbacks de instâncias encerradas. O 
 nativo é um registro local; sua atividade deve ser conferida na ferramenta do host.
 Comandos, pausa e tratamento
 de falhas estão em [automatic-report.md](automatic-report.md).
+
+## slack.json
+
+Escrito só por `slack-thread.mjs`, sob lock próprio (`.slack-lock`). Não é evidência nem
+entra no selo, e sua mudança não impede o `add` de outra run.
+
+```json
+{"enabled":true,"channel_id":"C0123ABCD","channel_name":"agentes","thread_ts":"1767142800.000100",
+ "agents":[{"name":"Bigorna-1","role":"implementer","scope":"T-001, servidor","llm":"Codex","seen_ts":null}],
+ "messages":[],"next_id":7}
+```
+
+`thread_ts:null` = ABERTURA ainda não confirmada. `messages` guarda só o que não foi
+enviado. Sem Slack: `{"enabled":false,"reason":"..."}`; desligado no meio da run, o arquivo
+conserva canal, thread e pendências. Arquivo ausente = canal não perguntado. Opcional:
+`dropped:[{id,from,type,reason,at}]`, as mensagens descartadas sem envio.
 
 ## Evidência obrigatória para resultados de verificação
 

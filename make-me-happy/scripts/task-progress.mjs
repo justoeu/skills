@@ -2,8 +2,7 @@
 /** Worker-owned, informational progress. Never changes task completion or evidence. */
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { readJson, writeJson, withPackLock } from './state-io.mjs';
+import { readJson, writeJson, withPackLock, isDirectCliInvocation } from './state-io.mjs';
 import { refreshAfterMutation } from './build-report.mjs';
 
 export function writeTaskProgress(dir, input) {
@@ -32,7 +31,7 @@ export function writeTaskProgress(dir, input) {
   return result;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isDirectCliInvocation(import.meta.url)) {
   const value = name => process.argv[process.argv.indexOf(name) + 1];
   try {
     if (!process.argv.includes('--dir') || !process.argv.includes('--result'))

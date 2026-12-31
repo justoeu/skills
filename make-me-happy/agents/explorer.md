@@ -81,3 +81,10 @@ Mostre o spec. Se ele apenas registra decisões já autorizadas, siga; se restam
 - Só então o Oracle segue ao Planner
 
 Sem resolução das decisões materiais: spec_status=draft, não implementar. Se o usuário recusar qualquer spec, encerrar este fluxo; não preparar Spec SKIP.
+
+## Thread do Slack
+
+Com thread, leia o que há de novo e poste o resultado como ENTREGA,
+com seu nome, pelo [protocolo](../references/slack-thread.md). Sem a
+ferramenta de Slack, devolva o texto ao Oráculo, que posta em seu nome. Dúvida que não
+impede o trabalho vai como DUVIDA; depois que você terminar, o Oráculo responde por você.

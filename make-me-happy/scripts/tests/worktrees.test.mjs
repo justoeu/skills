@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,8 +9,11 @@ import { sliceOf, isProtectedBranch } from '../worktrees.mjs';
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'worktrees.mjs');
 
+const repos = [];
+after(() => repos.forEach((dir) => fs.rmSync(dir, { recursive: true, force: true })));
 function gitRepo() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmh-wt-'));
+  repos.push(dir);
   const git = (args) => spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
   git(['init', '-b', 'main']);
   git(['config', 'user.email', 't@example.com']);

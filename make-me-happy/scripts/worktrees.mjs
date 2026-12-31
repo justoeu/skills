@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { writeJson, readJson, withPackLock, digest } from './state-io.mjs';
+import { writeJson, readJson, withPackLock, digest, MAX_OUTPUT } from './state-io.mjs';
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -28,7 +28,7 @@ const prefix = arg('prefix', meta.worktree_prefix || 'mmh');
 if (!/^[a-zA-Z0-9_-]+$/.test(prefix)) throw new Error('invalid worktree prefix');
 
 function git(args, cwd = root) {
-  const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8', maxBuffer: MAX_OUTPUT });
   return r;
 }
 
@@ -118,11 +118,13 @@ function runTestCmd(testCmd, cwd, label) {
     encoding: 'utf8',
     shell: true,
     timeout: 30 * 60 * 1000,
+    maxBuffer: MAX_OUTPUT,
   });
   if (t.status !== 0) {
     if (t.stdout) console.error(t.stdout);
     if (t.stderr) console.error(t.stderr);
-    throw new Error(`${label} (exit ${t.status}). Never stack work on a red baseline.`);
+    const cause = t.error ? `; ${t.error.code || t.error.message}` : '';
+    throw new Error(`${label} (exit ${t.status}${cause}). Never stack work on a red baseline.`);
   }
   return { skipped: false, ok: true };
 }
@@ -138,12 +140,16 @@ function saveState(state) {
   if (!outDir) throw new Error('--out required for recoverable worktree operations');
   writeJson(path.join(outDir, 'worktrees.json'), state);
 }
+// Estado da conversa: muda depois do commit do pack e não é trabalho a preservar.
+const SLACK_STATE_RE = /(?:^|\/)docs\/impl\/make-me-happy\/.+\/(?:slack\.json|\.slack-lock)/;
+
 function cleanTree(dir, state, allowPack = false) {
   const status = git(['status', '--porcelain=v1', '-z', '--untracked-files=all'], dir);
   if (status.status !== 0) throw new Error(status.stderr || 'cannot inspect worktree');
   const raw = status.stdout.split('\0').filter(Boolean);
   const dirty = raw.filter((entry) => {
     const file = entry.slice(3);
+    if (allowPack && SLACK_STATE_RE.test(file)) return false;
     if (
       allowPack &&
       outDir &&
@@ -323,6 +329,13 @@ function cmdMerge() {
   saveState(state);
   dropEmptyWorktreesRoot(repo);
   console.log(`merged ${slice.branch} into ${into} and removed worktree`);
+}
+
+/** Todos os checkouts do repo, começando pelo informado. O pack só existe no do Oráculo. */
+export function checkoutDirs(root) {
+  const r = git(['worktree', 'list', '--porcelain'], root);
+  const listed = r.status === 0 ? [...r.stdout.matchAll(/^worktree (.+)$/gm)].map((m) => m[1]) : [];
+  return [root, ...listed];
 }
 
 export function leftoverWorktrees(repo, prefixName) {

@@ -44,3 +44,10 @@ One object per test. `score.json` keeps only the count; the report lists them co
 Write `$OUT/immutability.json`. If you cannot prove a contract, say so — do not mark `immutability: true`.
 
 Oracle captures a snapshot before this verification and stamps immutability.json afterward. A green boolean without actual tests and command output is insufficient.
+
+## Thread do Slack
+
+Com thread, leia o que há de novo e poste o resultado como ENTREGA,
+com seu nome, pelo [protocolo](../references/slack-thread.md). Sem a
+ferramenta de Slack, devolva o texto ao Oráculo, que posta em seu nome. Dúvida que não
+impede o trabalho vai como DUVIDA; depois que você terminar, o Oráculo responde por você.

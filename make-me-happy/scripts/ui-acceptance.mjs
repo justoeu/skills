@@ -22,7 +22,7 @@ import path from 'node:path';
 import { spawn, spawnSync, execFile } from 'node:child_process';
 import net from 'node:net';
 import { randomUUID } from 'node:crypto';
-import { writeJson, captureEvidence, attachEvidence } from './state-io.mjs';
+import { writeJson, captureEvidence, attachEvidence, MAX_OUTPUT } from './state-io.mjs';
 
 // ---------------------------------------------------------------- helpers
 function arg(name, fallback) {
@@ -110,9 +110,11 @@ export function buildUiScope(repoRoot, outDir, { base } = {}) {
   if (base) {
     const changed = spawnSync('git', ['-C', repoRoot, 'diff', '--name-only', '-z', base, '--'], {
       encoding: 'utf8',
+      maxBuffer: MAX_OUTPUT,
     });
     const untracked = spawnSync('git', ['-C', repoRoot, 'ls-files', '--others', '--exclude-standard', '-z'], {
       encoding: 'utf8',
+      maxBuffer: MAX_OUTPUT,
     });
     if (changed.status === 0 && untracked.status === 0) {
       known = true;
@@ -314,7 +316,13 @@ export function teardownApp(outDir) {
 // ---------------------------------------------------------------- e2e
 export function runE2e(repoRoot, outDir, { cmd, timeoutMs = 600000 } = {}) {
   const startedAt = Date.now();
-  const r = spawnSync(cmd, { cwd: repoRoot, shell: true, encoding: 'utf8', timeout: timeoutMs });
+  const r = spawnSync(cmd, {
+    cwd: repoRoot,
+    shell: true,
+    encoding: 'utf8',
+    timeout: timeoutMs,
+    maxBuffer: MAX_OUTPUT,
+  });
   const lines = String(r.stdout || '')
     .concat(String(r.stderr || ''))
     .split('\n');
@@ -323,6 +331,7 @@ export function runE2e(repoRoot, outDir, { cmd, timeoutMs = 600000 } = {}) {
     ok: r.status === 0,
     exit: r.status,
     duration_s: Math.round((Date.now() - startedAt) / 100) / 10,
+    ...(r.error ? { error: r.error.code || r.error.message } : {}),
     log: lines.slice(-40).join('\n'),
     at: nowIso(),
   };

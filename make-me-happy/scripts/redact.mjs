@@ -73,7 +73,8 @@ export function redactPack(dir, { home, repoRoot } = {}) {
     for (const entry of fs.readdirSync(abs, { withFileTypes: true })) {
       const full = path.join(abs, entry.name);
       if (entry.isDirectory()) {
-        visit(full);
+        // Locks de quem está esperando aparecem e somem durante a varredura.
+        if (!/^\.(?:writer|slack)-lock/.test(entry.name)) visit(full);
         continue;
       }
       const kind = walk(entry, ctx);

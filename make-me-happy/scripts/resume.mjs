@@ -78,6 +78,15 @@ export function findPacks(root) {
   return packs;
 }
 
+// null = canal ainda não perguntado nesta run (references/slack-thread.md).
+function slackState(dir) {
+  const slack = loadJson(path.join(dir, 'slack.json'), null);
+  if (!slack) return null;
+  const { enabled, reason, channel_id, channel_name, thread_ts = null } = slack;
+  const conversation = { channel_id, channel_name, thread_ts, pending: slack.messages?.length || 0 };
+  return enabled ? { enabled, ...conversation } : { enabled: false, reason, ...conversation };
+}
+
 export function resumeState(root, prefix = 'mmh') {
   const leftover = leftoverWorktrees(root, prefix);
   const packs = findPacks(root);
@@ -104,6 +113,7 @@ export function resumeState(root, prefix = 'mmh') {
     spec: candidate?.meta?.spec || null,
     worktree_n: candidate?.meta?.worktree_n || null,
     ui_drive:candidate?.meta?.ui_drive || null,
+    slack: candidate ? slackState(candidate.dir) : null,
     historical_pack: latestClosed ? {
       dir: latestClosed.dir,
       name: latestClosed.name,

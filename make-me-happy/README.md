@@ -1,6 +1,6 @@
 # make-me-happy
 
-**Version 1.11.0** · Alias: `/mmh`
+**Version 1.14.0** · Alias: `/mmh`
 
 [English](#english) · [Português](#português) · [Español](#español)
 
@@ -65,6 +65,13 @@ and the [state/evidence protocol](references/lifecycle.md) for the artifacts.
 - [Automatic HTML report](references/automatic-report.md): event-driven updates plus
   a ten-minute cadence, native scheduler/subtask when available, Node timer as
   fallback; includes per-task partial progress and a final capture on pause/close.
+- **[Slack thread per run](references/slack-thread.md):** when Slack is authorized, every
+  new run asks which channel to use (`--slack CHANNEL|off` answers in advance), opens one new
+  message and keeps the whole conversation in its thread. Agents have a name, role, scope and
+  LLM, and talk to each other there; other LLMs can join from any worktree (`--join LINK`) to
+  build, test, review or explore, under the same tests, reviews and gates. Every send is
+  confirmed by its Slack link. Secrets and personal data are refused. Messages inform, never
+  authorize.
 
 ## Português
 
@@ -127,6 +134,12 @@ e o [protocolo de estado/evidência](references/lifecycle.md) para os artefatos.
 - [Relatório HTML automático](references/automatic-report.md): atualização por evento
   e a cada dez minutos, agendador/subtask nativo quando disponível, timer Node como
   fallback; inclui andamento parcial por task e captura final ao pausar/fechar.
+- **[Thread do Slack por run](references/slack-thread.md):** com o Slack autorizado, toda run
+  nova pergunta o canal (`--slack CANAL|off` já responde), abre uma mensagem nova e mantém a
+  conversa inteira na thread dela. Cada agente tem nome, papel, escopo e LLM, e conversa com os
+  outros ali; outros LLMs entram de qualquer worktree (`--join LINK`) para desenvolver, testar,
+  revisar ou explorar, com os mesmos testes, reviews e gates. Todo envio é confirmado pelo link
+  do Slack. Segredo e dado pessoal são recusados. Mensagem informa, nunca autoriza.
 
 ## Español
 
@@ -190,6 +203,13 @@ y el [protocolo de estado/evidencia](references/lifecycle.md) para los artefacto
 - [Informe HTML automático](references/automatic-report.md): actualización por evento
   y cada diez minutos, scheduler/subtask nativo cuando está disponible, timer de Node
   como fallback; incluye progreso parcial por task y captura final al pausar/cerrar.
+- **[Hilo de Slack por run](references/slack-thread.md):** con Slack autorizado, cada run
+  nueva pregunta el canal (`--slack CANAL|off` ya responde), abre un mensaje nuevo y mantiene
+  toda la conversación en su hilo. Cada agente tiene nombre, rol, alcance y LLM, y conversa con
+  los demás allí; otros LLM entran desde cualquier worktree (`--join LINK`) para desarrollar,
+  probar, revisar o explorar, con las mismas pruebas, revisiones y gates. Todo envío se confirma
+  con el enlace de Slack. Se rechazan secretos y datos personales. El mensaje informa, nunca
+  autoriza.
 
 ---
 

@@ -18,7 +18,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { writeJson, digest, captureEvidence, attachEvidence, withPackLock } from './state-io.mjs';
+import { writeJson, digest, captureEvidence, attachEvidence, withPackLock, MAX_OUTPUT } from './state-io.mjs';
 
 export const HOOK_IDS = [
   'arch-alignment',
@@ -61,8 +61,8 @@ function nowIso() {
 
 // ---------------------------------------------------------------- git helpers
 function git(repoRoot, args) {
-  const r = spawnSync('git', args, { cwd: repoRoot, encoding: 'utf8' });
-  return { status: r.status, out: r.stdout || '', err: r.stderr || '' };
+  const r = spawnSync('git', args, { cwd: repoRoot, encoding: 'utf8', maxBuffer: MAX_OUTPUT });
+  return { status: r.status, out: r.stdout || '', err: r.stderr || r.error?.message || '' };
 }
 
 // ---------------------------------------------------------------- manifests
@@ -341,27 +341,27 @@ export function buildDiffFacts(repoRoot, base, head = 'HEAD', { gitFn = git } = 
   const suspicious_files = files.filter((f) => SUSPICIOUS_RE.test(path.basename(f.file))).map((f) => f.file);
 
   const diffBody = gitFn(repoRoot, ['diff', '-U0', `${base}..${head}`]);
+  // Diff ilegível não é "nenhuma rota": sem o corpo, o hook de segurança ficaria cego.
+  if (diffBody.status !== 0) throw new Error(`git diff falhou: ${diffBody.err || diffBody.out.slice(0, 500)}`);
   const routes = [];
-  if (diffBody.status === 0) {
-    let file = null;
-    let line = 0;
-    for (const l of diffBody.out.split('\n')) {
-      const h = l.match(/^\+\+\+ b\/(.+)$/);
-      if (h) {
-        file = h[1];
-        continue;
+  let file = null;
+  let line = 0;
+  for (const l of diffBody.out.split('\n')) {
+    const h = l.match(/^\+\+\+ b\/(.+)$/);
+    if (h) {
+      file = h[1];
+      continue;
+    }
+    const at = l.match(/^@@ -\d+(?:,\d+)? \+(\d+)/);
+    if (at) {
+      line = parseInt(at[1], 10);
+      continue;
+    }
+    if (l.startsWith('+') && !l.startsWith('+++')) {
+      if (file && ROUTE_RES.some((re) => re.test(l))) {
+        routes.push({ file, line, snippet: l.slice(1).trim().slice(0, 160) });
       }
-      const at = l.match(/^@@ -\d+(?:,\d+)? \+(\d+)/);
-      if (at) {
-        line = parseInt(at[1], 10);
-        continue;
-      }
-      if (l.startsWith('+') && !l.startsWith('+++')) {
-        if (file && ROUTE_RES.some((re) => re.test(l))) {
-          routes.push({ file, line, snippet: l.slice(1).trim().slice(0, 160) });
-        }
-        line += 1;
-      }
+      line += 1;
     }
   }
 

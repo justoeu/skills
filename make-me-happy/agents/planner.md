@@ -97,3 +97,10 @@ If the spec is missing: **do not invent tasks**. Tell Oracle to run Etapa Zero (
 ## Dependências e acompanhamento
 
 IDs únicos e depends_on válido/acíclico. Agrupe dependências na mesma slice ou defina ondas entre slices. O consumidor só inicia após produtor DONE e integrado, e depois de sync atualizar seu checkout. Não despache todas as tasks dependentes juntas. Registre quais arquivos canônicos do app serão atualizados e em que critério de conclusão; o pack não substitui ROADMAP/STATE/SDD existentes.
+
+## Thread do Slack
+
+Com thread, leia o que há de novo e poste o resultado como ENTREGA,
+com seu nome, pelo [protocolo](../references/slack-thread.md). Sem a
+ferramenta de Slack, devolva o texto ao Oráculo, que posta em seu nome. Dúvida que não
+impede o trabalho vai como DUVIDA; depois que você terminar, o Oráculo responde por você.

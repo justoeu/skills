@@ -2,8 +2,7 @@
 /** One-shot bridge for native schedules/subtasks. Scheduling belongs to the host. */
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
-import { readJson, writeJson, withPackLock } from './state-io.mjs';
+import { readJson, writeJson, withPackLock, isDirectCliInvocation } from './state-io.mjs';
 import { withReportLock } from './build-report.mjs';
 import { reportWatchFile, reportWatchStatus, archiveReportWatch } from './report-watch-state.mjs';
 
@@ -83,7 +82,7 @@ function finishNativeReport(dir, token, now, render) {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isDirectCliInvocation(import.meta.url)) {
   const value = name => { const i = process.argv.indexOf(name); return i < 0 ? undefined : process.argv[i + 1]; };
   try {
     const command = process.argv[2], dir = value('--dir'), token = value('--token');

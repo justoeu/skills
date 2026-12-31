@@ -101,6 +101,11 @@ JSON. Sem browser no host de jeito nenhum → `verdict: "OPEN"` com a lacuna.
 3. **Erros de runtime** (o driver já coleta): exception de console não tratada em **tela tocada** = `high`; tela legada não tocada = `low`.
 4. **Contrato**: o que o payload `kind:"ui"` descreve aparece? Divergência visível do SDD = `high`.
 5. **Padrão** (o "padrão que foi solicitado"): compare com (a) design system / padrões de UI documentados do repo (`CLAUDE.md`, `docs/design`) — violar documento = `high`; e (b) **telas irmãs**: reuso de componentes, consistência de layout/tipografia/fluxo — divergência sem documento = `medium` (judgement, como Fowler). Anexe 1 screenshot da tela irmã usada como referência.
+6. **Multi-papel, erro degradado, mobile, saída suja e carimbos/impressão** (quando o SDD envolver papéis, formulários ou relatórios):
+   - Exercite os fluxos nos **papéis reais do SDD** (não só admin/gestor, mas operador/equipe/consulta) para pegar 403 inesperado, elegibilidade divergente e vazamento de identidade/login.
+   - Simule falha de rede (ex.: 503 em lista e em painel auxiliar): a tela deve exibir erro visível com recuperação (`Tentar novamente`), nunca falso estado vazio nem desaparecimento silencioso; em formulários/drawers roláveis, a recusa precisa levar rolagem e foco ao alerta.
+   - Confira largura mobile (~390 px) para quebra de rodapés/botões e altura de painéis acima da lista, além do botão **Voltar** do navegador com formulário/drawer alterado (deve pedir confirmação sem descartar silenciosamente).
+   - Confira datas/horas exibidas e impressas no fuso que o produto define, inclusive perto da virada do dia (um carimbo UTC sem offset muda a data mostrada), e que impressões/PDFs de rascunhos não exibam rótulos de aprovação/assinatura ainda não concluída.
 
 ```json
 { "screen": "checkout", "spec_ref": "§4.2", "mode": "drive | e2e",
@@ -141,3 +146,10 @@ Grave `$OUT/hooks/ui-acceptance.json` (schema dos hooks, rounds como os demais):
 ## Identidade e erros esperados
 
 Scope desconhecido (ui_touched:null) não é SKIP. Gere diff-facts/base antes de decidir. Use screen como slug sem barras; cada runDrive cria execution_id e sua própria evidência. O último resultado pode ser REJECT mesmo sem JSON do browser. Erros de console/pageerror e respostas HTTP inesperadas reprovam o driver. Para jornadas negativas, declare expected_network_errors:[{status:422,path:"/api/checkout"}] no spec, com pares exatos justificados pelo SDD. Não ignore todos os 4xx/5xx. Boot exige porta livre e healthcheck 2xx esperado; não reutilize outro servidor incidentalmente. Teardown conserva boot.json com stopped_at. Oracle captura snapshot antes da rodada e carimba o hook UI ao terminar; reexecução pós-correção usa nova evidência, nunca APPROVE antigo.
+
+## Thread do Slack
+
+Com thread, leia o que há de novo e poste o veredito como REVISAO,
+com seu nome, pelo [protocolo](../references/slack-thread.md). Sem a
+ferramenta de Slack, devolva o texto ao Oráculo, que posta em seu nome. Dúvida que não
+impede o trabalho vai como DUVIDA; depois que você terminar, o Oráculo responde por você.

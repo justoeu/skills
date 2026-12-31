@@ -3,6 +3,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+/** Teto de saída de subprocesso; o padrão do Node (1 MiB) corta diff e log grandes. */
+export const MAX_OUTPUT = 64 * 1024 * 1024;
+
+export function isDirectCliInvocation(metaUrl, argv1 = process.argv[1]) {
+  if (!argv1) return false;
+  const selfPath = fileURLToPath(metaUrl);
+  try {
+    return fs.realpathSync(argv1) === fs.realpathSync(selfPath);
+  } catch {
+    return path.resolve(argv1) === path.resolve(selfPath);
+  }
+}
 
 export function readJson(file, fallback = null) {
   try {
@@ -24,9 +38,11 @@ export function atomicWrite(file, data) {
 export function writeJson(file, data) {
   atomicWrite(file, JSON.stringify(data, null, 2) + '\n');
 }
-export function withPackLock(dir, fn) {
+const busy = (message) => Object.assign(new Error(message), { code: 'MMH_BUSY' });
+
+function withDirLock(dir, lockName, label, fn) {
   fs.mkdirSync(dir, { recursive: true });
-  const lock = path.join(dir, '.writer-lock');
+  const lock = path.join(dir, lockName);
   const token = randomUUID(),
     ownerName = `owner-${process.pid}-${token}.json`;
   const prepared = `${lock}-${process.pid}-${token}`;
@@ -40,7 +56,7 @@ export function withPackLock(dir, fn) {
       fs.renameSync(prepared, lock);
     } catch (e) {
       if (!['EEXIST', 'ENOTEMPTY'].includes(e.code)) throw e;
-      const owners = fs.readdirSync(lock).filter((f) => /^owner(?:-.*)?\.json$/.test(f));
+      const owners = ownerFiles(lock);
       const name = owners.length === 1 ? owners[0] : null;
       const owner = name && readJson(path.join(lock, name));
       let alive = true;
@@ -51,21 +67,60 @@ export function withPackLock(dir, fn) {
           alive = err.code !== 'ESRCH';
         }
       }
-      if (alive) throw new Error(`pack writer busy: ${lock}; retry after the current writer finishes`);
+      if (alive) throw busy(`${label} writer busy: ${lock}; retry after the current writer finishes`);
       fs.rmSync(path.join(lock, name), { force: true });
       try {
         fs.renameSync(prepared, lock);
       } catch {
-        throw new Error(`pack writer busy: ${lock}; another writer acquired it, retry`);
+        throw busy(`${label} writer busy: ${lock}; another writer acquired it, retry`);
       }
     }
     try {
       return fn();
     } finally {
-      if (fs.existsSync(path.join(lock, ownerName))) fs.rmSync(lock, { recursive: true, force: true });
+      releaseLock(lock, ownerName);
     }
   } finally {
     fs.rmSync(prepared, { recursive: true, force: true });
+  }
+}
+function ownerFiles(lock) {
+  try {
+    return fs.readdirSync(lock).filter((f) => /^owner(?:-.*)?\.json$/.test(f));
+  } catch (e) {
+    if (e.code === 'ENOENT') return []; // released between our rename and this read
+    throw e;
+  }
+}
+// Remove only our own file. A successor may publish over the emptied directory
+// before rmdir runs; a recursive delete here would erase its ownership.
+function releaseLock(lock, ownerName) {
+  fs.rmSync(path.join(lock, ownerName), { force: true });
+  try {
+    fs.rmdirSync(lock);
+  } catch (e) {
+    if (!['ENOENT', 'ENOTEMPTY', 'EEXIST'].includes(e.code)) throw e;
+  }
+}
+export function withPackLock(dir, fn) {
+  return withDirLock(dir, '.writer-lock', 'pack', fn);
+}
+
+const SLACK_LOCK_WAIT_MS = 10_000;
+const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+/**
+ * Lock só do slack.json, com espera curta. O lock do pack fica preso durante a suíte de
+ * testes, e a conversa não pode parar com ele. Quem usa os dois pega o do pack primeiro.
+ */
+export function withSlackLock(dir, fn, waitMs = SLACK_LOCK_WAIT_MS) {
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    try {
+      return withDirLock(dir, '.slack-lock', 'slack.json', fn);
+    } catch (e) {
+      if (e.code !== 'MMH_BUSY' || Date.now() >= deadline) throw e;
+      sleepSync(15 + Math.random() * 45);
+    }
   }
 }
 export function findRoot(dir) {
@@ -104,7 +159,7 @@ export function sourceRevision(root, outDir) {
   const r = spawnSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
     cwd: root,
     encoding: 'utf8',
-    maxBuffer: 64 * 1024 * 1024,
+    maxBuffer: MAX_OUTPUT,
   });
   let files = [];
   if (r.status === 0) files = r.stdout.split('\0').filter(Boolean);

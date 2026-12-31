@@ -5,7 +5,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
-import { readJson, writeJson, withPackLock } from './state-io.mjs';
+import { readJson, writeJson, withPackLock, isDirectCliInvocation } from './state-io.mjs';
 import { buildReport } from './build-report.mjs';
 import { reportWatchFile as stateFile, reportWatchStatus, reportWatchHistoryFile as historyFile, archiveReportWatch } from './report-watch-state.mjs';
 export { reportWatchStatus } from './report-watch-state.mjs';
@@ -130,7 +130,7 @@ export async function stopReportWatch(dir) {
   throw new Error('stop requested; watcher has not confirmed its final refresh yet');
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isDirectCliInvocation(import.meta.url)) {
   const value = (name, fallback) => {
     const index = process.argv.indexOf(name);
     return index < 0 ? fallback : process.argv[index + 1];

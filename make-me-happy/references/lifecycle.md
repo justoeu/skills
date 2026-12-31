@@ -14,7 +14,8 @@ Oracle é o único escritor de TASKS.json/TASKS.md, meta, tests, coverage e trac
 Agentes escrevem arquivos próprios (results/T-id.json, reviews/eixo.json, hooks/id.json).
 O helper usa lock por pack, escrita por rename e controle de versão da task. Lock
 ocupado deve ser retomado depois do escritor; lock de processo encerrado é recuperado.
-Não contorne lock ativo. Após crash entre JSON e Markdown, `run-meta.mjs sync` regenera
+Não contorne lock ativo. `slack.json` tem lock próprio, com espera curta: a conversa segue
+enquanto add/sync/merge seguram o pack. Quem usa os dois pega o do pack primeiro. Após crash entre JSON e Markdown, `run-meta.mjs sync` regenera
 TASKS.md a partir do JSON.
 
 O HTML usa o mesmo lock e escrita atômica, sem alterar agregados. A
@@ -62,6 +63,26 @@ prova em outra run/revisão. Nunca carimbe documento antigo sem nova execução.
 não autoridade. `close` só cria closure.json quando todos os gates obrigatórios estão
 concluídos, e sela os artefatos. Modificar um artefato invalida o selo. Mudanças futuras
 no produto não reabrem um relatório histórico válido; ele declara a revisão avaliada.
+
+## Correção pontual
+
+O atalho do gate do projeto (SKILL §6) não vale para o pack: o carimbo guarda o hash do
+código, e qualquer arquivo alterado, até de teste, deixa toda evidência velha.
+`score.mjs` lista em `evidence_checks` o que ficou velho. Junte as correções numa leva,
+commite e refaça uma vez:
+
+1. Anote o `evidence.head` antigo: `git diff <head>` mostra a leva. Capture um snapshot novo.
+2. Execute de novo, por inteiro, o que é comando: TEST_CMD, cobertura, contratos,
+   `diff-facts`, `deps-freshness` e `ui-acceptance scope`.
+3. Reviews e hooks abrem uma rodada nova, curta: cada papel lê o diff da leva e os achados
+   anteriores, confirma ou muda o veredito e registra em `rounds` o que releu.
+   A UI dirige de novo as jornadas tocadas; se nenhuma foi, a rodada diz isso e cita o HEAD
+   em que a jornada rodou.
+4. Em `project-gates.json`, cada gate diz se foi reexecutado (comando e resultado) ou se vem
+   do gate completo (HEAD, resultado e por que a leva não o invalida). O carimbo atesta esse
+   registro, nunca uma execução que não houve. Reconfira `tracking.json`.
+5. Carimbe cada arquivo só depois do passo que o refez, com o snapshot novo. O que não foi
+   refeito fica velho e segura o close, como deve.
 
 ## Worktrees
 

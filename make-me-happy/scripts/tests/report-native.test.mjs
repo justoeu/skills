@@ -74,8 +74,8 @@ test('concurrent native stops cannot overwrite a successful stop with failure', 
   const paused = path.join(dir, 'test-paused'), release = path.join(dir, 'test-release');
   const preload = path.join(dir, 'test-pause-stop.mjs');
   fs.writeFileSync(preload, `import fs from 'node:fs';
-    const original = fs.rmSync; let paused = false;
-    fs.rmSync = function (target, options) {
+    const original = fs.rmdirSync; let paused = false; // rmdir is what releases the lock
+    fs.rmdirSync = function (target, options) {
       const result = original.call(this, target, options);
       if (!paused && String(target) === ${JSON.stringify(path.join(dir, '.writer-lock'))}) {
         paused = true; fs.writeFileSync(${JSON.stringify(paused)}, 'ready');

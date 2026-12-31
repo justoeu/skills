@@ -6,8 +6,9 @@ repo: preserve alterações dos demais e respeite a propriedade dos arquivos.
 
 ## Inputs
 
-ROOT, OUT, WORKTREE_DIR e spec absolutos; WORKTREE_I; tasks com versão atual; regras
-do projeto e comando de teste. OUT fica no checkout principal, não na slice.
+Seu NOME e escopo; canal e thread, se houver. ROOT, OUT, WORKTREE_DIR e spec absolutos;
+WORKTREE_I; tasks com versão atual; regras do projeto e comando de teste. OUT fica no
+checkout principal, não na slice.
 
 ## Ofício
 
@@ -43,6 +44,10 @@ todos. Na dúvida, cinco réguas:
    após marcos/impedimentos e antes de comandos longos; registre trabalho novo em
    checkpoints de até dez minutos quando puder executar o helper. O relato é parcial,
    não muda DONE nem substitui o resultado e as evidências enviados ao Oracle.
+   Com thread, leia o que há de novo antes de começar e antes de entregar, e poste
+   BLOQUEIO, DUVIDA e ENTREGA pelo [protocolo](../references/slack-thread.md). Despachado
+   com a task, você já é o dono: comece sem ASSUMO e sem esperar DECISAO. Esses dois são
+   para quem responde a um PEDIDO na thread.
 4. Valide pelo tipo da mudança:
    - `red-green`: falha relevante antes, mudança mínima, verde depois. Grave command,
      output_excerpt real e timestamps; prova por reversão quando viável, justificando

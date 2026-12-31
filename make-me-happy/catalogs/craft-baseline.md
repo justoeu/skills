@@ -67,6 +67,21 @@ atravessa. Nunca logue segredo nem PII (senha, token, cartão, documento): masca
 registre só o identificador. → Sem isso, incidente vira adivinhação em produção; com
 segredo no log, o log vira o incidente.
 
+### Identidade, autorização e concorrência de persistência
+- **Identificador de acesso não é nome.** Nunca mostre login/username/e-mail de acesso no
+  lugar do nome (listas, histórico, mensagens, registros imutáveis): use o nome do perfil
+  ou um rótulo neutro. Ação com assinatura ou valor de prova exige nome preenchido.
+- **Fonte única de autorização:** quem aparece como opção numa atribuição sai da mesma
+  regra que guarda a operação, com todas as camadas dela. Oferecer quem será recusado
+  depois é defeito.
+- **Código compartilhado é único nos dois sentidos:** se entidades ou escopos diferentes
+  dividem o mesmo espaço de códigos, valide contra todos, inclusive itens padrão do
+  sistema e excluídos logicamente.
+- **Escrita direta respeita a versão:** gravar por fora do ORM em registro com controle de
+  versão precisa conferir e incrementar a versão.
+  → Evita vazar credencial, beco sem saída de 403, colisão silenciosa de códigos e
+  atualização perdida.
+
 ### Comentário explica por quê
 Comentário carrega decisão, trade-off e referência (incidente, ADR, spec) — nunca
 repete o que o código diz. Se precisa explicar **o quê**, o nome/extração está errado.

@@ -22,3 +22,6 @@ mesmo checkout; preserve suas alterações. Não implemente tasks nem aplique re
 Use as ferramentas realmente expostas à sua subtask. Se a espera, o acesso ao pack
 ou a persistência não estiver disponível, informe imediatamente para o Oracle ativar
 o fallback Node. Cada tick é pontual; toda recorrência pertence ao ambiente nativo.
+
+Você não participa da thread do Slack: avisos vão direto ao Oracle, que decide o que postar
+([protocolo](../references/slack-thread.md)).

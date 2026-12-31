@@ -66,7 +66,9 @@ cole também a **seção Contratos HTTP**.
   no log; JSON estruturado + MDC com requestId quando o repo suporta.
 - **Testes:** JUnit 5 + AssertJ; Mockito sem partial mocks; `@WebMvcTest` para
   controller, `MockitoExtension` para service, `@SpringBootTest`+Testcontainers
-  para integração.
+  para integração. Rode sem `-q` ao conferir: `mvn -q` esconde erro de compilação.
+- **Mutação (Pitest):** decida pelo XML do relatório, por classe, com `RUN_ERROR` e
+  `MEMORY_ERROR` em zero; sob carga o resumo do console infla o score.
 
 **Spring Boot:**
 
@@ -99,6 +101,11 @@ cole também a **seção Contratos HTTP**.
   (dispara load acidental).
 - **Concorrência de dados:** entidade com escrita concorrente leva `@Version`
   (optimistic) — update perdido em silêncio é pior que `OptimisticLockException`.
+  `UPDATE` por JDBC/JPQL/`@Modifying` não passa por ela: escreva
+  `version = version + 1` e confira a versão no `WHERE`.
+- **Mapeamento e migração:** default e tipo declarados no mapeamento têm de valer também no
+  banco dos testes (ex.: H2 com `create-drop` não aceita cast do PostgreSQL como
+  `::jsonb`); toda FK nova leva índice.
 - **Leitura:** projection DTO (interface/record) em vez de entidade cheia; paginação
   em toda lista; bulk update (`@Modifying`) para massa, em vez de carregar entidades.
 
