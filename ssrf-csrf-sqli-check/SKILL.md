@@ -96,9 +96,10 @@ Depois:
 5. **Prova.** Sobreviveu? Escreva o teste que **falha** contra o código atual. Sem
    teste vermelho, o achado continua `candidato`, nunca `confirmado`.
 6. **Correção test-first.** Corrija; o teste passa. Prove por reversão: desfaça a
-   correção, o teste volta a falhar.
-7. **Apuração.** `node scripts/verify-findings.mjs <caminho do FINDINGS.json>`.
-8. **Relatório.** `node scripts/build-report.mjs <caminho do FINDINGS.json>` escreve
+   correção, o teste volta a falhar. Então passe o achado a `corrigido`, com o teste em
+   `fix_test`; `confirmado` é defeito ainda aberto.
+7. **Apuração.** `SKILL_ROOT` é a pasta desta skill. `node "$SKILL_ROOT/scripts/verify-findings.mjs" <caminho do FINDINGS.json>`.
+8. **Relatório.** `node "$SKILL_ROOT/scripts/build-report.mjs" <caminho do FINDINGS.json>` escreve
    `report.html` ao lado — veredito pelo **mesmo** `verify()`, então nunca discorda
    do exit code; refutados colapsados, abertos por severidade, ancoragem OWASP por
    lente; tudo escapado (o relatório renderiza payloads como texto). Campos
@@ -137,16 +138,16 @@ consegue declarar o dano concreto, a severidade é menor do que parece.
 
 ## Regra de saída
 
-- **CRITICAL/HIGH**: corrigir na mesma tarefa, test-first. Não fecha a entrega com
-  um aberto.
+- **CRITICAL/HIGH**: corrigir na mesma tarefa, test-first, até `corrigido`. Não fecha a
+  entrega com um aberto, e `aceito` não serve para eles.
 - **MEDIUM/LOW**: corrigir se barato; senão `aceito` com justificativa honesta e
   **nome de quem ratificou**, no relatório.
 - Gravar em `docs/audits/websec/<AAAA-MM-DD>-<escopo>/` os arquivos
   `FINDINGS.json`, `REPORT.md` e `report.html` (gerado, nunca editado à mão). Se o projeto já tem convenção de auditoria
   (`docs/audits/…`), siga a dele.
-- `node scripts/verify-findings.mjs <FINDINGS.json>` tem de sair **0**.
+- `node "$SKILL_ROOT/scripts/verify-findings.mjs" <FINDINGS.json>` tem de sair **0**.
 - **Nada de contorno**: achado não se resolve silenciando linter, afrouxando teste
-  ou reescrevendo a prosa do relatório. Ou corrige, ou fica `aceito` com nome.
+  ou reescrevendo a prosa do relatório. Ou corrige, ou, se MEDIUM/LOW, fica `aceito` com nome.
 
 ## Formato do achado (`FINDINGS.json`)
 
@@ -178,7 +179,8 @@ consegue declarar o dano concreto, a severidade é menor do que parece.
 ```
 
 Campos por status: **todos** exigem `cwe` e `owasp_top10`; `candidato` exige
-`source`/`guard`/`sink`/`path`; `confirmado` exige também `proof`; `aceito` exige
+`source`/`guard`/`sink`/`path`; `confirmado` exige também `impact` e `proof`; `corrigido`, tudo
+isso e `fix_test`; `aceito` exige
 `accepted_reason` e `accepted_by`; `refutado` exige `refuted_reason`. `candidato`
 aceita ainda os opcionais `blocked_fact`/`validation_plan` — a semântica
 `needs_validation` da seção abaixo.
@@ -202,9 +204,8 @@ regras:
   achado é o mesmo erro que presumi-lo inexistente para confirmá-lo.
 
 **Como entra no `FINDINGS.json` hoje:** `scripts/verify-findings.mjs` valida
-`status` num conjunto fechado (`candidato|confirmado|refutado|aceito`) e recusa
-qualquer outro valor — não edite o script. Enquanto o verificador não suportar,
-o achado **sai como `candidato`**; os campos opcionais **`blocked_fact` +
+`status` num conjunto fechado (`candidato|confirmado|corrigido|refutado|aceito`) e recusa
+qualquer outro valor — não edite o script. O achado **sai como `candidato`**; os campos **`blocked_fact` +
 `validation_plan` carregam a semântica needs_validation**. O `severity`
 obrigatório do formato descreve o cenário hipotético bloqueado e ordena a fila
 de validação — o relatório apresenta o achado como validação pendente, nunca
@@ -219,7 +220,7 @@ Valores **fechados**, em caixa exata — o verificador recusa qualquer outro:
 - `lens`: `ssrf` · `csrf` · `sqli`
 - `severity`: `CRITICAL` · `HIGH` · `MEDIUM` · `LOW` — **em inglês e MAIÚSCULO**,
   nunca `alta`/`média`/`baixa`
-- `status`: `candidato` · `confirmado` · `refutado` · `aceito` — conjunto
+- `status`: `candidato` · `confirmado` · `corrigido` · `refutado` · `aceito` — conjunto
   fechado exigido pelo verificador; o destino `needs_validation` sai como
   `candidato` com `blocked_fact`/`validation_plan` (seção acima)
 - `cwe`: **obrigatório em todo status**, formato `CWE-<número>`, e tem de pertencer

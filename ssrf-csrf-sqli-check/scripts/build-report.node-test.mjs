@@ -132,3 +132,15 @@ test('renderiza as rodadas quando presentes', () => {
   }));
   assert.match(html, /2026-09-06/);
 });
+
+test('validação pendente mostra o fato e o plano, sem severidade; corrigido sai dos abertos', () => {
+  const html = render(pack([
+    finding({ id: 'CSRF-02', status: 'candidato', severity: 'MEDIUM', blocked_fact: 'cabeçalho do proxy', validation_plan: 'ver o edge' }),
+    finding({ id: 'CSRF-03', status: 'corrigido', severity: 'HIGH' }),
+  ]));
+  const card = html.slice(html.indexOf('id="CSRF-02"'), html.indexOf('</article>', html.indexOf('id="CSRF-02"')));
+  assert.match(card, /validação pendente[\s\S]*cabeçalho do proxy[\s\S]*ver o edge/);
+  assert.doesNotMatch(card, /class="sev/);
+  assert.match(html, /<h3>Corrigidos<\/h3>[\s\S]*CSRF-03/);
+  assert.match(html, /CRITICAL\/HIGH abertos: <b>0<\/b>/);
+});

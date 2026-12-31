@@ -44,14 +44,17 @@ function anchors(f) {
     .join('');
 }
 
+/** Falta um fato que não está no fonte: é hipótese, e não defeito com aquela severidade. */
+const isPending = (f) => f.status === 'candidato' && Boolean(f.blocked_fact);
+
 function findingCard(f) {
   const sev = esc(f.severity);
   return `
 <article class="card ${esc(f.status)}" id="${esc(f.id)}">
   <header>
     <span class="id">${esc(f.id)}</span>
-    <span class="sev ${sev}">${sev}</span>
-    <span class="st">${esc(f.status)}</span>
+    ${isPending(f) ? '' : `<span class="sev ${sev}">${sev}</span>`}
+    <span class="st">${isPending(f) ? 'validação pendente' : esc(f.status)}</span>
     ${anchors(f)}
   </header>
   <h4>${esc(f.title)}</h4>
@@ -62,6 +65,8 @@ function findingCard(f) {
   ${field('impacto', f.impact)}
   ${field('prova (vermelho antes)', f.proof, true)}
   ${field('teste da correção', f.fix_test, true)}
+  ${field('fato que falta', f.blocked_fact)}
+  ${field('como verificar', f.validation_plan)}
   ${field('aceito por', f.accepted_by)}
   ${field('justificativa', f.accepted_reason)}
   ${field('nota', f.cwe_note)}
@@ -91,7 +96,8 @@ export function render(pack) {
   const pass = errors.length === 0;
   const byStatus = countBy(findings, 'status');
   const open = findings.filter((f) => OPEN_STATUSES.includes(f.status));
-  const openBySev = countBy(open, 'severity');
+  const openBySev = countBy(open.filter((f) => !isPending(f)), 'severity');
+  const pending = open.filter(isPending).length;
   const session = pack.session && typeof pack.session === 'object' ? pack.session : {};
 
   const lensSections = LENSES.map((lens) => {
@@ -101,11 +107,14 @@ export function render(pack) {
       .filter((f) => OPEN_STATUSES.includes(f.status))
       .sort((a, b) => (SEVERITY_ORDER[a.severity] ?? 9) - (SEVERITY_ORDER[b.severity] ?? 9));
     const refuted = ofLens.filter((f) => f.status === 'refutado');
+    const fixed = ofLens.filter((f) => f.status === 'corrigido');
     return `
 <section class="lens" id="lens-${lens}">
   <h2>${esc(LENS_TITLE[lens] ?? lens)}</h2>
   <p class="anchor">${esc(CWE_BY_LENS[lens].join(' · '))} · <b>${esc(OWASP_TOP10_BY_LENS[lens])}</b> · ${esc(WSTG_BY_LENS[lens])}</p>
   ${opened.length ? opened.map(findingCard).join('') : '<p class="none">Nenhum achado em aberto nesta lente.</p>'}
+  ${fixed.length ? `
+  <h3>Corrigidos</h3>${fixed.map(findingCard).join('')}` : ''}
   ${refuted.length ? `
   <details class="refuted">
     <summary>${refuted.length} refutado(s) — ausência de defeito, com a evidência que derrubou cada um</summary>
@@ -154,7 +163,7 @@ h1{font-size:1.6rem;margin:0 0 .25rem}h2{font-size:1.2rem;margin:2.5rem 0 .5rem;
 table{border-collapse:collapse;width:100%;font-size:.92rem}th,td{text-align:left;padding:.4rem .6rem;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mut);font-weight:600}
 .counts{display:flex;gap:.75rem;flex-wrap:wrap;margin:.75rem 0}.counts div{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:.5rem .9rem;min-width:7rem}.counts b{display:block;font-size:1.5rem}
 .card{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--line);border-radius:6px;padding:.75rem 1rem;margin:.75rem 0}
-.card.confirmado{border-left-color:var(--pass)}.card.candidato{border-left-color:var(--high)}.card.aceito{border-left-color:var(--med)}
+.card.confirmado{border-left-color:var(--crit)}.card.corrigido{border-left-color:var(--pass)}.card.candidato{border-left-color:var(--high)}.card.aceito{border-left-color:var(--med)}
 .card header{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;font-size:.85rem}.id{font-family:var(--mono);font-weight:700}.st{color:var(--mut)}
 .sev{padding:.05rem .45rem;border-radius:3px;color:#fff;font-weight:700;font-size:.78rem}.sev.CRITICAL{background:var(--crit)}.sev.HIGH{background:var(--high)}.sev.MEDIUM{background:var(--med)}.sev.LOW{background:var(--low)}
 .tag{background:var(--tag);color:var(--tagfg);padding:.05rem .4rem;border-radius:3px;font-family:var(--mono);font-size:.78rem}
@@ -174,11 +183,12 @@ ${errorList}
 <section id="summary">
   <div class="counts">
     <div><b data-count="confirmado">${byStatus.confirmado ?? 0}</b>confirmado</div>
+    <div><b data-count="corrigido">${byStatus.corrigido ?? 0}</b>corrigido</div>
     <div><b data-count="candidato">${byStatus.candidato ?? 0}</b>candidato</div>
     <div><b data-count="refutado">${byStatus.refutado ?? 0}</b>refutado</div>
     <div><b data-count="aceito">${byStatus.aceito ?? 0}</b>aceito (risco assumido)</div>
   </div>
-  <p class="meta"><code>refutado</code> e <code>aceito</code> ficam em colunas separadas de propósito: somá-los mentiria sobre a postura de risco. Em aberto por severidade: ${['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].map((s) => `<span class="sev ${s}">${s}</span> ${openBySev[s] ?? 0}`).join(' &nbsp; ')}${summary ? ` · CRITICAL/HIGH abertos: <b>${summary.abertosGraves}</b>` : ''}</p>
+  <p class="meta"><code>refutado</code> e <code>aceito</code> ficam em colunas separadas de propósito: somá-los mentiria sobre a postura de risco. Em aberto por severidade: ${['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].map((s) => `<span class="sev ${s}">${s}</span> ${openBySev[s] ?? 0}`).join(' &nbsp; ')}${pending ? ` · validação pendente: <b>${pending}</b>` : ''}${summary ? ` · CRITICAL/HIGH abertos: <b>${summary.abertosGraves}</b>` : ''}</p>
 </section>
 
 <section id="session">

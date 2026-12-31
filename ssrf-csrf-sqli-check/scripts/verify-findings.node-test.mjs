@@ -233,3 +233,21 @@ test('refutado também precisa de ancoragem', () => {
   const { errors } = verify(pack([semCwe]));
   assert.ok(errors.some((e) => e.includes('cwe')), errors.join(' | '));
 });
+
+test('grave corrigido com teste fecha; confirmado ou aceito, não', () => {
+  const grave = (o) => verify(pack([finding({ severity: 'HIGH', ...o })])).errors;
+  const fix_test = 'internal/store/list_test.go::TestRejectsUnknownSort';
+  assert.deepEqual(grave({ status: 'corrigido', fix_test }), []);
+  assert.ok(grave({ status: 'corrigido' }).some((e) => e.includes('fix_test')));
+  assert.ok(grave({ status: 'corrigido', fix_test, proof: 'testado' }).some((e) => e.includes('proof')));
+  assert.ok(grave({ status: 'confirmado', fix_test }).some((e) => e.includes('em aberto')));
+  assert.ok(grave({ status: 'aceito', accepted_reason: 'rota interna', accepted_by: 'Fulano de Tal' }).some((e) => e.includes('em aberto')));
+});
+
+test('validação pendente exige o fato e o plano, e só cabe em candidato', () => {
+  const of = (o) => verify(pack([finding(o)])).errors;
+  const both = { blocked_fact: 'comportamento do proxy', validation_plan: 'ver a configuração do edge' };
+  assert.deepEqual(of({ status: 'candidato', ...both }), []);
+  assert.ok(of({ status: 'candidato', blocked_fact: 'x do proxy' }).some((e) => e.includes('andam juntos')));
+  assert.ok(of({ status: 'confirmado', ...both }).some((e) => e.includes('só cabe')));
+});

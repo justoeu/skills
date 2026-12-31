@@ -5,7 +5,8 @@
 //   1. achado sem caminho de ataque completo (fonte → guarda → sink) virar "achado";
 //   2. `confirmado` sem teste que prove;
 //   3. `aceito` sem justificativa e sem NOME de quem ratificou;
-//   4. `refutado` e `aceito` somados num número só — são coisas opostas.
+//   4. `corrigido` sem o teste que falhava antes e o que prova a correção;
+//   5. `refutado` e `aceito` somados num número só — são coisas opostas.
 //
 // Uso: node verify-findings.mjs <caminho do FINDINGS.json>
 // Sai 0 quando o pack é válido e não há CRITICAL/HIGH em aberto.
@@ -15,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 export const LENSES = ['ssrf', 'csrf', 'sqli'];
 export const SEVERITIES = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'];
-export const STATUSES = ['candidato', 'confirmado', 'refutado', 'aceito'];
+export const STATUSES = ['candidato', 'confirmado', 'corrigido', 'refutado', 'aceito'];
 
 // Ancoragem OWASP. Um achado que não diz a qual classe reconhecida pertence só
 // existe dentro desta skill: ninguém o cruza com um relatório de pentest, com um
@@ -64,6 +65,7 @@ const WSTG_FORMAT = /^WSTG-[A-Z]{4}-\d{2}$/;
 const REQUIRED = {
   candidato: ['source', 'guard', 'sink', 'path'],
   confirmado: ['source', 'guard', 'sink', 'path', 'impact', 'proof'],
+  corrigido: ['source', 'guard', 'sink', 'path', 'impact', 'proof', 'fix_test'],
   refutado: ['refuted_reason'],
   aceito: ['source', 'guard', 'sink', 'path', 'accepted_reason', 'accepted_by'],
 };
@@ -199,11 +201,19 @@ export function verify(pack) {
       }
     }
 
-    if (finding.status === 'confirmado' && !isBlank(finding.proof) && !namesATest(finding.proof)) {
+    if (['confirmado', 'corrigido'].includes(finding.status) && !isBlank(finding.proof) && !namesATest(finding.proof)) {
       push(id, '`proof` precisa nomear o teste que falha antes (arquivo::Teste)');
     }
     if (!isBlank(finding.fix_test) && !namesATest(finding.fix_test)) {
       push(id, '`fix_test` precisa nomear o teste (arquivo::Teste)');
+    }
+
+    // needs_validation: o fato que falta e como verificá-lo andam juntos.
+    if (isBlank(finding.blocked_fact) !== isBlank(finding.validation_plan)) {
+      push(id, '`blocked_fact` e `validation_plan` andam juntos');
+    }
+    if (!isBlank(finding.blocked_fact) && finding.status !== 'candidato') {
+      push(id, '`blocked_fact` só cabe em `candidato`: resolva o fato antes de decidir');
     }
 
     // "Aceito por decisão da equipe" não é ratificação: ratificação tem nome.
@@ -215,7 +225,7 @@ export function verify(pack) {
     }
 
     const grave = finding.severity === 'CRITICAL' || finding.severity === 'HIGH';
-    if (grave && (finding.status === 'confirmado' || finding.status === 'candidato')) {
+    if (grave && ['confirmado', 'candidato', 'aceito'].includes(finding.status)) {
       summary.abertosGraves += 1;
     }
   });
@@ -223,7 +233,7 @@ export function verify(pack) {
   if (summary.abertosGraves > 0) {
     errors.push(
       `saída: ${summary.abertosGraves} achado(s) CRITICAL/HIGH em aberto — ` +
-      'corrija test-first antes de fechar a entrega',
+      'corrija test-first e marque `corrigido`; `aceito` só vale para MEDIUM/LOW',
     );
   }
 
@@ -254,7 +264,7 @@ function main(argv) {
   const s = summary.porStatus;
   process.stdout.write(
     `websec: PASS — ${summary.total} achado(s): ` +
-    `${s.confirmado} confirmado, ${s.candidato} candidato, ` +
+    `${s.confirmado} confirmado, ${s.corrigido} corrigido, ${s.candidato} candidato, ` +
     `${s.refutado} refutado, ${s.aceito} aceito (risco assumido)\n`,
   );
   return 0;

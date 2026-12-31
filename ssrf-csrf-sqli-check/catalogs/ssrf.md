@@ -49,7 +49,7 @@ Alvos de metadata a testar sempre: `169.254.169.254` (AWS/Azure/GCP),
 ## O que é defesa de verdade
 
 1. **Allowlist** de esquema + host quando o caso de uso permite (integração com
-   provedor conhecido). Sempre prefira a blocklist.
+   provedor conhecido). Prefira sempre a allowlist à blocklist.
 2. Quando precisa ser aberto (webhook do cliente): **resolva o nome, valide TODOS
    os IPs resolvidos** contra as faixas proibidas, e **conecte no IP validado** —
    não no nome. É o que mata rebinding. Em Go, `net.Dialer.Control` /
