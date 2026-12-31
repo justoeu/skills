@@ -815,7 +815,7 @@ function loadDiagrams(dir, tasks) {
 
 const STEP_LABEL = {
   explore: 'Etapa Zero', planner: 'Planner', worktrees: 'Worktrees', implement: 'Implementação',
-  immutability: 'Imutabilidade', 'ui-acceptance': 'Aceitação de UI', review: 'Review 3 eixos', score: 'Score', clean: 'Limpeza', 'project-gates': 'Gates do projeto', 'final-review': 'Revisão final',
+  immutability: 'Imutabilidade', 'ui-acceptance': 'Aceitação de UI', review: 'Review 3 eixos', score: 'Score', clean: 'Limpeza', 'project-gates': 'Gates do projeto', 'final-review': 'Revisão final', ci: 'CI remoto',
 };
 export { STEP_LABEL };
 
@@ -836,12 +836,13 @@ function buildSteps({ meta, tasks, worktrees, immutability, reviews, score, cove
     clean: () => (worktrees?.skipped ? 'skipped' : slices.length && slices.every((s) => s.removed) ? 'done' : slices.length ? 'in_progress' : 'pending'),
     'project-gates': () => (projectGates.present ? (projectGates.gates.some((g) => g.status !== 'DONE' && g.status !== 'N/A') ? 'in_progress' : 'done') : projectGates.inferred ? 'done' : 'pending'),
     'final-review': () => (!reviews.final.present ? (score?.historical ? 'skipped' : 'pending') : reviews.final.verdict === 'APPROVE' ? 'done' : 'failed'),
+    ci: () => (!score?.ci ? 'skipped' : !score.ci.required ? 'skipped' : score.ci.ok ? 'done' : score.ci.status === 'failure' ? 'failed' : score.ci.status === 'pending' ? 'in_progress' : 'pending'),
   };
   const next = String(meta.next_step || '').replace(/^worktrees-add$/, 'worktrees');
   return STEPS.map((id) => {
     const r = isObj(recorded[id]) ? recorded[id] : null;
     const invalid=score?.blockers?.some(b=>b.step===id);
-    const status = invalid ? (id==='project-gates' ? 'in_progress' : id==='final-review' && !reviews.final.present ? 'pending' : 'failed') : r?.status || infer[id]();
+    const status = id==='ci' ? infer.ci() : invalid ? (id==='project-gates' ? 'in_progress' : id==='final-review' && !reviews.final.present ? 'pending' : 'failed') : r?.status || infer[id]();
     return {
       id,
       label: STEP_LABEL[id],
@@ -849,7 +850,7 @@ function buildSteps({ meta, tasks, worktrees, immutability, reviews, score, cove
       inferred: !r,
       started_at: r?.started_at || null,
       finished_at: r?.finished_at || null,
-      note: r?.note || (id === 'final-review' && score?.historical && !reviews.final.present ? 'pack anterior a esta etapa' : null),
+      note: r?.note || (id === 'final-review' && score?.historical && !reviews.final.present ? 'pack anterior a esta etapa' : id === 'ci' && score?.ci ? score.ci.reason || score.ci.reasons[0] || score.ci.waiver?.reason || null : null),
       current: next === id && meta.status !== 'closed',
     };
   });

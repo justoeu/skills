@@ -183,6 +183,7 @@ export function stampFile(dir, file, snapshot) {
       doc = readJson(target);
     if (/^reviews\/final(-scope)?\.json$/.test(path.normalize(file)))
       throw new Error('a revisão final é carimbada por final-review.mjs prepare e record');
+    if (path.normalize(file) === 'ci.json') throw new Error('ci.json é gravado por ci-watch.mjs');
     if (!doc || Array.isArray(doc)) throw new Error('evidence artifact must be a JSON object');
     const stamped = attachEvidence(dir, doc, snapshot);
     writeJson(target, stamped);

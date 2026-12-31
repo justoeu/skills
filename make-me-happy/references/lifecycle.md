@@ -82,7 +82,8 @@ commite e refaça uma vez:
    do gate completo (HEAD, resultado e por que a leva não o invalida). O carimbo atesta esse
    registro, nunca uma execução que não houve. Reconfira `tracking.json`.
 5. Se a revisão final já tinha ocorrido, peça nova rodada ao mesmo revisor, por último.
-6. Carimbe cada arquivo só depois do passo que o refez, com o snapshot novo. O que não foi
+6. Com push combinado, envie a leva e chame o vigia do CI de novo.
+7. Carimbe cada arquivo só depois do passo que o refez, com o snapshot novo. O que não foi
    refeito fica velho e segura o close, como deve.
 
 ## Worktrees
@@ -104,7 +105,8 @@ commite e refaça uma vez:
 atual. UI=false ou off registrado dispensa a jornada, não a apuração do escopo.
 project-gates e tracking têm sua própria etapa de conclusão; OPEN impede fechamento
 final. A [revisão final](final-review.md) vem depois deles e também precisa de evidência atual. Run
-aberta antes da 1.15 passa a exigi-la; pack já selado continua válido sem ela.
+aberta antes da 1.15 passa a exigi-la; pack já selado continua válido sem ela. O [CI remoto](ci-watch.md)
+segue a mesma regra desde a 1.16.
 Pode entregar relatório parcial honesto quando uma dependência externa impede
 concluir, preservando a run para retomada.
 

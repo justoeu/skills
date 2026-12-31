@@ -6,6 +6,7 @@
  *
  * Prints JSON. resumable=true → Oracle jumps to next_step, does not start a new pack.
  */
+import { readDelivery } from './ci-gate.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { leftoverWorktrees } from './worktrees.mjs';
@@ -57,7 +58,7 @@ export function inferNextStep(dir, leftover) {
   if (st !== 'APPROVE' || !specOk || cor !== 'APPROVE') return 'review';
   const score=scorePack(dir);
   if (score.closable) return 'close';
-  const priority=['setup','explore','planner','immutability','ui-acceptance','review','clean','score','project-gates','final-review'];
+  const priority=['setup','explore','planner','immutability','ui-acceptance','review','clean','score','project-gates','final-review','ci'];
   return priority.find(step=>score.blockers.some(b=>b.step===step)) || 'score';
 }
 
@@ -87,6 +88,13 @@ function slackState(dir) {
   return enabled ? { enabled, ...conversation } : { enabled: false, reason, ...conversation };
 }
 
+/** CI do último push de uma run fechada; null = a run não combinou push. */
+function delivery(root, pack) {
+  if (!pack.meta.ci?.push) return null;
+  const doc = readDelivery(root, pack.meta.run_id);
+  return doc ? { status: doc.status, sha: doc.sha, url: doc.url } : { status: 'not-checked' };
+}
+
 export function resumeState(root, prefix = 'mmh') {
   const leftover = leftoverWorktrees(root, prefix);
   const packs = findPacks(root);
@@ -114,6 +122,7 @@ export function resumeState(root, prefix = 'mmh') {
     worktree_n: candidate?.meta?.worktree_n || null,
     ui_drive:candidate?.meta?.ui_drive || null,
     final_reviewer: candidate?.meta?.final_reviewer || null,
+    ci: candidate?.meta?.ci || null,
     slack: candidate ? slackState(candidate.dir) : null,
     historical_pack: latestClosed ? {
       dir: latestClosed.dir,
@@ -121,6 +130,7 @@ export function resumeState(root, prefix = 'mmh') {
       run_id: latestClosed.meta.run_id,
       finished_at: latestClosed.meta.finished_at || null,
       report: path.join(latestClosed.dir, 'report.html'),
+      delivery: delivery(root, latestClosed),
     } : null,
     leftover_worktrees: leftover,
     open_packs: open.map((p) => ({ dir: p.dir, next_step: p.next_step })),

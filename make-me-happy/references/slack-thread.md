@@ -28,6 +28,7 @@ crie canal sem o usuário pedir.
 | immutability · ui-acceptance | Lacre · Vitrine |
 | spec · standards · correctness reviewer | Contrato · Régua · Lupa |
 | final-reviewer | Juiz |
+| ci-watcher (não fala na thread) | Sentinela |
 | hooks: arch · reinvention · security | Alicerce · Memória · Cadeado |
 | hooks: performance · overengineering · deps | Cronômetro · Tesoura · Almoxarife |
 

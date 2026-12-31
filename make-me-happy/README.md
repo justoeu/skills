@@ -1,6 +1,6 @@
 # make-me-happy
 
-**Version 1.15.0** · Alias: `/mmh`
+**Version 1.16.0** · Alias: `/mmh`
 
 [English](#english) · [Português](#português) · [Español](#español)
 

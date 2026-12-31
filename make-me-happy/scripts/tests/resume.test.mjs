@@ -115,7 +115,7 @@ test('resume exposes the newest sealed report without making it an active run', 
   assert.equal(state.loop, null);
   assert.deepEqual(state.open_packs, []);
   assert.deepEqual(state.historical_pack, {
-    dir: latest, name: 'latest', run_id: 'latest', finished_at: '2026-10-02T08:00:00Z', report: path.join(latest, 'report.html'),
+    dir: latest, name: 'latest', run_id: 'latest', finished_at: '2026-10-02T08:00:00Z', report: path.join(latest, 'report.html'), delivery: null,
   });
 });
 
