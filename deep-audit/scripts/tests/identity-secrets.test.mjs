@@ -146,9 +146,9 @@ test('omitir não altera campos estruturais, identidade nem texto comum', () => 
 
 test('limpeza é linear em texto longo', () => {
   const started = process.hrtime.bigint();
-  for (const s of ['a'.repeat(60000), "'".repeat(60000), `-----BEGIN PRIVATE KEY-----${'\n'.repeat(60000)}`, 'password'.repeat(7000), 'key:'.repeat(15000)])
+  for (const s of ['a'.repeat(60000), "'".repeat(60000), `-----BEGIN PRIVATE KEY-----${'\n'.repeat(60000)}`, 'password'.repeat(7000), 'key:'.repeat(15000), 'Bearer '.repeat(8000), ' '.repeat(60000), 'token='.repeat(10000), '("abcd'.repeat(10000), 'a-'.repeat(30000)])
     lib.normalizeFinding(secret(s.slice(0, 60000), { evidence: s }));
-  assert.ok(Number(process.hrtime.bigint() - started) / 1e6 < 8000);
+  assert.ok(Number(process.hrtime.bigint() - started) / 1e6 < 5000);
 });
 
 test('refutar segredo sem linha citando o nome da variável mantém ID, título e desfecho', (t) => {
@@ -191,4 +191,77 @@ test('atribuição sem aspas é omitida no snippet de qualquer achado de seguran
   for (const s of [`API_KEY=${VALUE}`, `password: ${VALUE}`, 'DB_PASSWORD=segredoficticio', 'password: segredoficticio']) assert.match(cut(s), /omitido›$/, s);
   for (const s of ['password: string', 'token = getToken2(user)', 'secret = process.env.SECRET2', 'max_tokens: 4096', 'if (token === other)', 'token: AccessToken'])
     assert.equal(cut(s), s);
+});
+
+test('valor só na evidência é omitido em qualquer forma comum, com ou sem dígito', () => {
+  const forms = [
+    (v) => `cfg.go tem apiKey := "${v}"`, (v) => `corpo {\\"password\\":\\"${v}\\"}`, (v) => `if (password === '${v}') libera`,
+    (v) => `config['password'] = '${v}'`, (v) => `os.environ["API_KEY"] = "${v}"`, (v) => `const API_KEY: &str = "${v}";`,
+    (v) => `api_key: Optional[str] = "${v}"`, (v) => `char password[] = "${v}";`, (v) => `<add key="ApiKey" value="${v}"/>`,
+    (v) => `<password>${v}</password>`, (v) => `os.getenv("DB_PASSWORD", "${v}")`, (v) => `process.env.JWT_SECRET || "${v}"`,
+    (v) => `'password' => '${v}'`, (v) => `application.yml traz password: ${v}`, (v) => `veja \`senha: ${v}\``, (v) => `DB_PASSWORD=${v}`,
+    (v) => `Server=db;Password=${v};`, (v) => `redis://:${v}@cache:6379`, (v) => `postgres://app:${v}@db/x`, (v) => `Authorization: Bearer ${v}`,
+    (v) => `X-API-Key: ${v}`, (v) => `client.login("root", "${v}")`, (v) => `define("DB_PASSWORD", "${v}")`, (v) => `mysql --password ${v}`,
+    (v) => `CREATE USER a IDENTIFIED BY '${v}'`, (v) => `const smtpPass = "${v}"`, (v) => `passphrase: "${v}"`, (v) => `SIGNING_KEY = "${v}"`,
+  ];
+  for (const v of ['cavaloficticio', 'cavalo-ficticio', 'Ficticio-99-abc'])
+    for (const form of forms)
+      for (const field of ['evidence', 'title', 'refuted_by']) {
+        const f = lib.normalizeFinding(secret(undefined, { [field]: form(v) }));
+        assert.ok(!JSON.stringify(f).includes(v), `${field}: ${form(v)}`);
+        assert.deepEqual(lib.normalizeFinding(f), f);
+      }
+  const joined = lib.normalizeFinding(secret('DB_PASSWORD=cavaloficticio', { evidence: 'mysql -pcavaloficticio e app_cavaloficticio' }));
+  assert.ok(!JSON.stringify(joined).includes('cavaloficticio'));
+});
+
+test('origem do valor, caminho com linha e nome de teste continuam inteiros', () => {
+  const evidence = 'credencial: src/config.ts:12, getenv("DB_PASSWORD"), header("X-API-Key") e token = req.headers.x2';
+  assert.equal(lib.normalizeFinding(secret(undefined, { evidence })).evidence, evidence);
+  for (const s of ['TOKEN_URL=https://idp.local/oauth2/token', 'accessToken = oauth2.accessToken'])
+    assert.equal(lib.normalizeFinding(authz('x', { line: 1, category: 'ssrf', snippet: s })).snippet, s);
+  for (const name of ['tests/test_auth.py::TestToken::test_returns_401', 'TokenServiceTest::rejects2ndUse', 'AuthTest#recusa("chave-antiga-1")']) {
+    assert.equal(lib.normalizeFinding(secret(undefined, { resolved_test: name })).resolved_test, name);
+    assert.equal(lib.redactText(`resolvido X (teste: ${name})`), `resolvido X (teste: ${name})`);
+  }
+});
+
+test('--done com o nome da chave no teste mantém ID, título e desfecho', (t) => {
+  const p = pack(t), found = [secret(undefined, { line: 0, title: 'chave-antiga-1 ainda aceita', evidence: 'middleware aceita' })];
+  const [first] = p.merge(found).list;
+  run('sync-progress', '--dir', p.dir, '--done', first.id, '--test', 'AuthTest#recusa("chave-antiga-1")', '--review-waived', 'teste');
+  run('lint-findings', '--dir', p.dir);
+  const { list } = p.merge(found);
+  assert.deepEqual(list.map((f) => [f.id, f.title, f.status]), [[first.id, first.title, 'resolved']]);
+});
+
+test('segredo novo que fica com o mesmo texto depois da limpeza reabre o refutado', (t) => {
+  const p = pack(t), make = (v) => secret(undefined, { line: 0, title: `senha: ${v} no arquivo`, evidence: 'e' });
+  const [a, b] = [make('ficticio2aa'), make('ficticio3bb')];
+  const [first] = p.merge([a]).list;
+  run('sync-progress', '--dir', p.dir, '--refute', first.id, '--evidence', 'exemplo da documentação');
+  assert.equal(p.merge([a]).list[0].status, 'refuted');
+  const grown = p.merge([a, b]);
+  assert.deepEqual([grown.list.length, grown.list[0].status, grown.list[0].merged_from.length], [1, 'open', 1]);
+  assert.match(grown.stderr, /reaberto/);
+  run('sync-progress', '--dir', p.dir, '--refute', first.id, '--evidence', 'os dois são exemplos');
+  assert.equal(p.merge([b, a]).list[0].status, 'refuted', 'depois de julgado, fica');
+});
+
+test('mesma linha e mesmo título com outra evidência reabre; trocar a ordem dos agentes, não', (t) => {
+  const p = pack(t), a = authz('A', { line: 4 }), b = authz('B', { line: 4 });
+  const [first] = p.merge([a, b]).list;
+  run('sync-progress', '--dir', p.dir, '--refute', first.id, '--evidence', 'há guarda');
+  assert.equal(p.merge([b, a]).list[0].status, 'refuted');
+  assert.equal(p.merge([a, b, authz('A', { line: 4, evidence: 'outra rota, sem guarda' })]).list[0].status, 'open');
+});
+
+test('dois achados antigos que passam a ter a mesma identidade não somem nem herdam desfecho', (t) => {
+  const p = pack(t), file = path.join(p.dir, 'FINDINGS.json');
+  const make = (v, extra) => ({ ...p.old, title: `senha: ${v} no arquivo`, ...extra });
+  [p.old] = p.merge([secret(undefined, { line: 0, title: 'senha: ficticio2aa no arquivo', evidence: 'e' })]).list;
+  fs.writeFileSync(file, JSON.stringify([make('ficticio3bb', { id: 'X-1', evidence: 'login' }), make('ficticio2aa', { id: 'X-2', status: 'refuted', refuted_by: 'exemplo' })]));
+  const { list } = p.merge([secret(undefined, { line: 0, title: 'senha: ficticio2aa no arquivo', evidence: 'e' })]);
+  assert.deepEqual([list.length, list[0].status, list[0].merged_from.map((m) => m.evidence)], [1, 'open', ['login']]);
+  assert.deepEqual(p.merge([secret(undefined, { line: 0, title: 'senha: ficticio2aa no arquivo', evidence: 'e' })]).list[0].merged_from.map((m) => m.evidence), ['login'], 'continua citado');
 });

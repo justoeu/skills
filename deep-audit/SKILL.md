@@ -105,7 +105,7 @@ Scripts: `scripts/{init-run,detect-stack,check-deps-latest,sec-verify,review-ver
 
 ## Anti-padrões
 
-Nenhum destes entra no report como achado:
+Nenhum destes entra no report como achado. Os itens 2, 4 e 6 valem para a lente `security`; as outras lentes provam o defeito com `file:line` e o número medido, quando houver:
 
 1. Desvio de checklist apresentado como vulnerabilidade.
 2. Conselho de defense-in-depth sem violação de fronteira alcançável — se a camada A bloqueia o ataque, a ausência da camada B é nota de hardening, não achado.
@@ -299,7 +299,7 @@ Ortogonal ao desfecho: um INFO pode ser corrigido, um LOW pode ser aceito.
 
 - **HIGH** — caminho quente ou alcançável sem auth; crash, corrupção, DoS (memória/conexões/cardinalidade), vazamento de dado sensível, bypass de authz. **Bloqueia a conclusão.**
 - **MEDIUM** — impacto limitado por paginação/batch/escopo pequeno, ou caminho morno.
-- **LOW** — caminho raro/admin/seed, N minúsculo, defesa em profundidade.
+- **LOW** — caminho raro/admin/seed, N minúsculo, camada de defesa que falta em um caminho alcançável.
 - **INFO** — impacto desprezível (documentação, nomenclatura, dívida cosmética).
 
 > **INFO não significa "aceito".** Confundir os dois infla os "aceitos por design" com

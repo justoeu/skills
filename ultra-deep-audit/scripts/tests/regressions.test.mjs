@@ -198,3 +198,28 @@ test("advisories outside CVE, packages without a field and a grown closed findin
   assert.equal(rowsOf(e)[0].status, "OPEN");
   assert.match(r2.stderr, /merged_from/);
 });
+
+test("a closed finding survives rewording and regrouping, and reopens on a new or worse defect", (t) => {
+  const d = fixture(t);
+  const close = (rows) => put(d, "FINDINGS.json", rows.map((x) => ({ ...x, status: "accepted", disposition_reason: "why" })));
+  const merge = (...rows) => {
+    put(d, "agent-sentinel.json", rows);
+    const r = run("merge-findings.mjs", ["--dir", d], d);
+    assert.equal(r.status, 0, r.stderr);
+    return { rows: rowsOf(d), stderr: r.stderr };
+  };
+  const a = f({ category: "authz", title: "A", severity: "MEDIUM" });
+  const b = f({ category: "authz", title: "B", severity: "MEDIUM" });
+  close(merge(a, b).rows);
+  for (const again of [[b, a], [b], [a], [{ ...a, title: "a " }]])
+    assert.deepEqual(merge(...again).rows.map((x) => [x.status, x.disposition_reason]), [["accepted", "why"]]);
+  assert.match(merge({ ...a, evidence: "another route" }).stderr, /evidence changed/);
+  const worse = merge({ ...a, severity: "CRITICAL" });
+  assert.equal(worse.rows[0].status, "OPEN");
+  assert.match(worse.stderr, /reopened.*why/);
+
+  const e = { category: "cve", domain: "deps_best_practices", path: "package-lock.json", package: "lib-x", advisory: "GHSA-aaaa-bbbb-cccc", severity: "MEDIUM" };
+  put(d, "FINDINGS.json", []);
+  close(merge(f({ ...e, title: "old words" })).rows);
+  assert.equal(merge(f({ ...e, title: "new words" })).rows[0].status, "accepted");
+});

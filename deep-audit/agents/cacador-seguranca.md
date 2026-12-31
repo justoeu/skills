@@ -29,7 +29,7 @@ Você é o **Caçador**. Recebe **um componente** e **uma lente**. Reporta apena
 5. **Segredo encontrado:** registre arquivo, linha, tipo e nome da variável. Nunca copie o valor, nem parte dele, para `snippet`, evidência, comando ou chat; no lugar, escreva `‹valor omitido›`.
 
 ## Severidade = impacto (incerteza vai em `confidence`, nunca inflando severidade)
-**CRITICAL** RCE sem auth, bypass total de auth, segredo que abre produção · **HIGH** controle do sistema ou dado de muitos usuários; SQLi com linhas arbitrárias; authz por objeto quebrada em registro sensível · **MEDIUM** dano real com limites (exige auth, config não padrão, dado parcial) · **LOW** defesa em profundidade.
+**CRITICAL** RCE sem auth, bypass total de auth, segredo que abre produção · **HIGH** controle do sistema ou dado de muitos usuários; SQLi com linhas arbitrárias; authz por objeto quebrada em registro sensível · **MEDIUM** dano real com limites (exige auth, config não padrão, dado parcial) · **LOW** dano marginal em caminho alcançável (camada que falta sem violação alcançável é nota, não achado).
 
 ## Slugs de categoria (use estes — o dedupe é por `(arquivo, linha, categoria)`; sem `line`, também pelo título)
 `sql-injection`, `command-injection`, `code-injection`, `xss`, `xxe`, `ssti`, `redos`, `insecure-deserialization`, `header-injection`, `prompt-injection`, `auth-bypass`, `improper-authorization`, `idor`, `privilege-escalation`, `csrf`, `ssrf`, `open-redirect`, `path-traversal`, `race-condition`, `hardcoded-secret`, `weak-crypto`, `weak-randomness`, `info-disclosure`, `insecure-file-permissions`, `mass-assignment`, `buffer-overflow`, `integer-overflow`, `unsafe-ffi`.

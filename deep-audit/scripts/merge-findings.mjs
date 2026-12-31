@@ -70,6 +70,9 @@ function loadAgentFiles() {
 
 const { all: raw, sources } = loadAgentFiles();
 
+/** O que faz de um item fundido o mesmo item na rodada seguinte. */
+const signature = (f) => JSON.stringify([f.title, f.evidence ?? '', f.severity]);
+
 // ---- dedupe -----------------------------------------------------------------
 const byKey = new Map();
 const absorbed = new Map();
@@ -92,7 +95,9 @@ for (const item of raw) {
     f.severity === prev.severity &&
     f.verification === prev.verification &&
     (CONF_RANK[f.confidence] ?? 0) > (CONF_RANK[prev.confidence] ?? 0);
-  const better = sevBetter || panelBetter || confBetter;
+  const tied = f.severity === prev.severity && f.verification === prev.verification && f.confidence === prev.confidence;
+  // Empate: decide o texto, e não a ordem em que os agentes foram lidos.
+  const better = sevBetter || panelBetter || confBetter || (tied && signature(f) < signature(prev));
   if (better) byKey.set(k, { ...prev, ...f });
   const lost = better ? prev : f;
   absorbed.set(k, [...(absorbed.get(k) || []), { agent: lost.agent, title: lost.title, severity: lost.severity, evidence: lost.evidence }]);
@@ -112,7 +117,7 @@ const prevById = new Map();
 const prevByKey = new Map();
 for (const p of previous) {
   if (p.id) prevById.set(p.id, p);
-  prevByKey.set(dedupeKey(p), p);
+  prevByKey.set(dedupeKey(p), [...(prevByKey.get(dedupeKey(p)) || []), p]);
 }
 
 const CARRY = [
@@ -132,18 +137,32 @@ const CARRY = [
   'disposition_evidence',
 ];
 
+const reopened = [];
+const summaryOf = ({ agent, title, severity, evidence }) => ({ agent, title, severity, evidence });
 for (const f of merged) {
-  const prev = prevByKey.get(dedupeKey(f));
+  const priors = prevByKey.get(dedupeKey(f)) || [];
+  const [prev] = priors;
   f.id = stableId(f);
-  // Defeito novo fundido em um achado já encerrado reabre o achado.
-  const known = new Set([prev?.title, ...(prev?.merged_from || []).map((m) => m.title)]);
-  const grew = (f.merged_from || []).some((m) => !known.has(m.title));
-  if (!prev || grew || findingHash(prev) !== findingHash(f)) { f.status = 'open'; continue; }
+  const now = [f, ...(f.merged_from || [])].map(signature);
+  // Mais itens do que antes, mesmo de texto igual: há defeito novo fundido aqui, e ele não herda o desfecho.
+  const left = priors.flatMap((p) => [p, ...(p.merged_from || [])]).map(signature);
+  const grew = now.some((s) => { const i = left.indexOf(s); if (i >= 0) left.splice(i, 1); return i < 0; });
+  // Antigos que passaram a ter a mesma identidade continuam citados se o agente não os repetiu.
+  const quoted = [...(priors.length > 1 ? priors : []), ...priors.flatMap((p) => (p.merged_from || []).filter((m) => m.detector_missing))]
+    .filter((p) => !now.includes(signature(p))).map((p) => ({ ...summaryOf(p), detector_missing: true }));
+  if (quoted.length) f.merged_from = [...(f.merged_from || []), ...quoted];
+  if (priors.length !== 1 || grew || findingHash(prev) !== findingHash(f)) {
+    f.status = 'open';
+    if (priors.some((p) => normalizeStatus(p.status) !== 'open')) reopened.push(f.id);
+    continue;
+  }
   for (const key of CARRY) {
     if (prev[key] != null) f[key] = prev[key];
   }
   f.status = normalizeStatus(f.status);
 }
+if (reopened.length)
+  console.error(`  ⚠ ${reopened.length} achado(s) encerrado(s) reaberto(s), porque o conteúdo mudou ou há item novo fundido neles: ${reopened.join(', ')}`);
 
 // Missing producer output cannot silently erase a previously known finding.
 const identities = new Set(merged.map(identity));
@@ -155,7 +174,7 @@ for (const prior of previous) {
   // Dois achados antigos que a limpeza deixou com a mesma identidade: um registro só, aberto, que cita o outro.
   if (same) {
     same.status = 'open';
-    same.merged_from = [...(same.merged_from || []), { agent: prior.agent, title: prior.title, severity: prior.severity, evidence: prior.evidence }];
+    same.merged_from = [...(same.merged_from || []), { ...summaryOf(prior), detector_missing: true }];
     continue;
   }
   const missing = { ...prior, detector_missing: true };

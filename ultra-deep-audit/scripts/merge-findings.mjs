@@ -163,7 +163,8 @@ const DEPENDENCY_DOMAINS = new Set(["deps", "deps_best_practices", "imports"]);
  * separate dependencies. The title counts only when nothing else tells two
  * defects apart, because each run words it differently.
  */
-function dedupeKey(f) {
+const dedupeKey = (f) => identityParts(f).join("::");
+function identityParts(f) {
   const pkg = String(f.package || "").toLowerCase();
   const advisory = advisoryOf(f);
   const freshness =
@@ -177,7 +178,7 @@ function dedupeKey(f) {
   const title = byTitle
     ? String(f.title || "").toLowerCase().replace(/\s+/g, " ").trim()
     : "";
-  return [baseKey(f), pkg, advisory, title].join("::");
+  return [baseKey(f), pkg, advisory, title];
 }
 
 function domainPrefix(f) {
@@ -257,6 +258,8 @@ try {
   }
   const oldByKey = new Map(previous.map((f) => [dedupeKey(f), f]));
   const seenKeys = new Set();
+  const reopened = [];
+  const changed = [];
 
   for (const f of merged) {
     const key = dedupeKey(f),
@@ -275,16 +278,27 @@ try {
       ])
         if (old[k] != null) state[k] = old[k];
       // Another defect at the same spot, alone or absorbed, does not inherit the closing.
-      const known = new Set([
-        old.title,
-        ...(old.merged_from || []).map((m) => m.title),
-      ]);
-      if (
-        closed(old) &&
-        [f, ...(f.merged_from || [])].some((m) => !known.has(m.title))
-      ) {
-        delete state.disposition_reason;
-        state.status = "OPEN";
+      // A package plus advisory already says which defect it is, so there the wording does not matter.
+      if (closed(old)) {
+        const [, pkg, advisory] = identityParts(f);
+        const words = (m) => String(m.title || "").toLowerCase().replace(/\s+/g, " ").trim();
+        const before = [old, ...(old.merged_from || [])];
+        const now = [f, ...(f.merged_from || [])];
+        const known = new Set(before.map(words));
+        const other = !(pkg && advisory) && now.some((m) => !known.has(words(m)));
+        const worst = (list) => Math.min(...list.map((m) => sevRank[String(m.severity || "MEDIUM").toUpperCase()] ?? 9));
+        if (other || worst(now) < worst(before)) {
+          delete state.disposition_reason;
+          state.status = "OPEN";
+          reopened.push(`${old.id} (was ${old.status}: ${old.disposition_reason || old.resolved_test || "no reason"})`);
+        } else {
+          if (String(old.evidence || "") !== String(f.evidence || f.description || "")) changed.push(old.id);
+          // Keep every title already judged, or dropping one of a group would reopen it later.
+          const seen = new Set(now.map(words));
+          const gone = before.filter((m) => !seen.has(words(m)))
+            .map(({ agent, title, severity, evidence }) => ({ agent, title, severity, evidence }));
+          if (gone.length) f.merged_from = [...(f.merged_from || []), ...gone];
+        }
       }
       Object.assign(f, state);
     }
@@ -370,6 +384,8 @@ try {
     bind(dir, "FINDINGS.json");
   }
   attempt(dir, "merge", null);
+  if (reopened.length) console.error(`  ⚠ ${reopened.length} closed finding(s) reopened: ${reopened.join("; ")}`);
+  if (changed.length) console.error(`  ⚠ evidence changed in closed finding(s); check that the closing still holds: ${changed.join(", ")}`);
   const reworded = merged.filter((f) =>
     f.merged_from?.some((m) => m.title !== f.title),
   );

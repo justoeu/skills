@@ -68,7 +68,7 @@ Nenhum destes vira achado no pack:
 
 ## Teto de severidade
 
-A severidade global de um achado nunca excede o **impacto demonstrado**: likelihood×impact do caminho provado, não desvio de checklist. Discriminador high/medium: o resultado demonstrado derrota COMPLETAMENTE um controle explícito com consequência real (bypass de auth, leitura/escrita cross-tenant, execução de script afetando outros), ou apenas enfraquece? Se você não consegue declarar o dano concreto em uma frase, a severidade é menor do que parece. O painel e o merge aplicam este teto antes de publicar; refuters podem rebaixar, nunca inflar acima do demonstrado.
+A severidade global de um achado nunca excede o **impacto demonstrado**: likelihood×impact do caminho provado, não desvio de checklist. Discriminador high/medium: o resultado demonstrado derrota COMPLETAMENTE um controle explícito com consequência real (bypass de auth, leitura/escrita cross-tenant, execução de script afetando outros), ou apenas enfraquece? Se você não consegue declarar o dano concreto em uma frase, a severidade é menor do que parece. O painel e quem consolida aplicam este teto antes do merge (o script não avalia impacto); refuters podem rebaixar, nunca inflar acima do demonstrado.
 
 ## 1. Inicializar run isolada
 
