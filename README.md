@@ -10,6 +10,7 @@ Não copie estas pastas para dentro de um app (`.claude/skills`, `.agents/skills
 skills/
 ├── abuse-audit/          # superfície de abuso (cota, DoS de aplicação)
 ├── ultra-deep-audit/     # auditoria multi-agente + pack HTML
+├── security-audit/       # auditoria de segurança do código (baseada na skill da Cloudflare, MIT)
 ├── deep-audit/           # bateria de detecção 15 lentes + correção test-first
 ├── make-me-happy/        # implementa SDD; alias de invocação /mmh
 ├── atlas-docs/           # documentação interativa incremental da aplicação
@@ -80,6 +81,25 @@ Pergunta fixa: *quem alcança, quantas vezes, quanto custa cada vez?* Sem as tr�
 | **Comando** | `/abuse-audit` · `/abuse-audit <path>` · `--diff` · `--lens quota` |
 | **Lentes** | `quota` `public-write` `key` `leak` `fanout` `read` `wait` |
 | **Não faz** | “rate limit em tudo”, bloqueio automático, DDoS volumétrico |
+
+---
+
+### [`security-audit`](security-audit/SKILL.md) · [origem e licença](security-audit/UPSTREAM.md)
+
+Auditoria de **segurança** orientada a fronteiras de confiança: achado exige principal, controle violado e
+resultado concreto. Cobre revisão de um diff, auditoria completa por unidades, threat model e auditoria em seis
+fases com reprodução em sandbox. Descreve a correção; não altera o código auditado.
+
+Baseada em [cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill),
+Copyright (c) 2025-2026 Cloudflare, Inc., licença [MIT](security-audit/LICENSE). O que é nosso está em
+[`HARNESS.md`](security-audit/HARNESS.md); a lista completa de diferenças, em `UPSTREAM.md`.
+
+| | |
+|---|---|
+| **Quando** | Auditoria ou pen test de código, revisão de segurança de um PR, threat model |
+| **Comando** | `/security-audit` + o pedido (diff, auditoria completa, pergunta pontual) |
+| **Saída** | Fora do repositório auditado |
+| **Não faz** | Qualidade geral, implementação da correção, teste em ambiente vivo |
 
 ---
 
@@ -203,6 +223,7 @@ SDD validado  →  /mmh  (implementa; score 10 = pack, não done do repo)
 código na branch  →  /ultra-deep-audit --delta  (caça regressão; inclui XSS, rota, limitador, segredo, SQLi, prompt, import)
 rota pública / cota  →  /abuse-audit   (fan-out, leitura sem teto, timeout; o limitador em si também está na Moira do ultra-deep)
 release  →  /ultra-deep-audit --full
+segurança a fundo / revisão de segurança de um PR  →  /security-audit
 app existe / mudou  →  /atlas-docs  (documenta; incrementa o dashboard a cada scan;
                       quality gates puxem do CI e do pack do ultra-deep-audit)
 projeto Swift/ObjC  →  /sonar-swift-local  (SonarQube local; gate consultivo, fora do CI)
