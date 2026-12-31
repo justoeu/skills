@@ -3,14 +3,15 @@ name: make-me-happy
 description: >
   Implementa features, refactors ou greenfield a partir de um pedido ou SDD.
   Produz tarefas rastreáveis, isolamento em worktrees, testes adequados à mudança,
-  review de spec/standards/correctness, hooks e aceitação de UI quando aplicável.
+  review de spec/standards/correctness, hooks, aceitação de UI quando aplicável e
+  revisão final do PR por outro LLM ou por agente que não implementou.
   Código novo segue clean code e boas práticas da linguagem (Java/Spring, Go,
   Swift), com a arquitetura do app como base e melhoria sugerida virando pergunta.
   Mantém evidência verificável, retomada após interrupções e relatório HTML.
   Use para /make-me-happy ou /mmh e implementação de uma mudança definida;
   não para auditoria isolada, consulta sobre Git ou simples uso de worktrees.
 metadata:
-  version: 1.14.0
+  version: 1.15.0
   aliases: mmh
 ---
 
@@ -61,6 +62,7 @@ para os scripts; sem Git, use o fallback inline documentado abaixo. Os caminhos
 | `--cobertura N` | Piso ≥90%; pode aumentar, nunca diminuir; rejeitar >100 |
 | `--ui-drive fast\|guided\|off` | Default fast quando houver UI; guided explora antes; off é bypass explícito |
 | `--slack CANAL\|off` | Responde de antemão a pergunta do canal; sem a opção, pergunte no início de toda run nova |
+| `--revisor LLM\|agente` | Responde de antemão quem faz a [revisão final](references/final-review.md): outro LLM ou só outro agente |
 | `--join LINK` | Entra como participante na thread de uma run já aberta; não cria run nova |
 | `--fresh` | Nova run com ID único; preserva packs e slices anteriores, sem reutilizar seus resultados |
 
@@ -97,6 +99,7 @@ misture os artefatos.
 | `clean` | Remover apenas recursos integrados e limpos desta run |
 | `score` | Corrigir os blockers informados pelo verificador |
 | `project-gates` | Gates adicionais e acompanhamento canônico |
+| `final-review` | Code review completo por outro LLM ou outro agente (§6a) |
 | `close` | Executar close e reconstruir HTML |
 | `closed` | Mostrar relatório histórico; não tratar como validação de mudanças posteriores |
 
@@ -108,6 +111,9 @@ O campo `slack` vale junto com o próximo passo:
 | `enabled:false` | Siga sem Slack, sem perguntar. Se há `thread_ts` e o Slack voltou, `config` com o mesmo canal religa |
 | `pending` > 0 | Leia o canal e a thread **antes de enviar**: o que já saiu recebe `posted`; o que não saiu, reenvie ou `drop` |
 | `thread_ts` | Continue na mesma thread. Nulo e sem pendência: poste a ABERTURA |
+
+`final_reviewer` nulo: pergunte e grave a escolha antes da revisão final. Preenchido: respeite-o; ele diz
+para qual provedor o usuário autorizou enviar o código.
 
 Packs legados precisam de `run-meta.mjs adopt --root "$ROOT" --dir "$OUT"` e novas
 verificações antes do fechamento. Não carimbe resultados antigos como se tivessem
@@ -138,7 +144,10 @@ se a escolha fast/guided/off não estiver resolvida pelo pedido; fast é o defau
 
 ### 0a. Canal do Slack e equipe
 
-Leia o [protocolo](references/slack-thread.md) antes do primeiro envio.
+Leia o [protocolo](references/slack-thread.md) antes do primeiro envio. Na mesma pergunta,
+mesmo sem Slack, defina **quem faz a [revisão final](references/final-review.md)**: outro LLM,
+dizendo a qual provedor o código será enviado, ou só outro agente. Grave com `final-review.mjs choose`.
+A autorização vale só para o LLM escolhido.
 
 1. Veja se há uma ferramenta de enviar mensagem do Slack **já autorizada** nesta sessão.
    Ferramenta adiada conta; só a de autenticar, não. Sem Slack, avise em uma linha como
@@ -188,7 +197,7 @@ pode desenvolver, testar, revisar ou explorar pelo protocolo PEDIDO → ASSUMO �
 ENTREGA, até todas as tasks estarem DONE com os gates verdes. Uma task tem um só dono por
 vez, e quem revisa não é quem escreveu. Use subagentes quando houver capacidade, sem
 exceder slots; senão execute os papéis inline. Apenas o Oracle escreve os agregados do
-pack. Implementers devolvem resultados por task em arquivos distintos.
+pack. Implementers devolvem resultados por task em arquivos distintos, com `authors` (agente e LLM).
 
 ## 2. Baseline e worktrees
 
@@ -335,6 +344,20 @@ Grave `tracking.json` com paths, estado e evidência; se não existirem, registr
 Grave `project-gates.json`. Ambos recebem stamp após a verificação. Se essas alterações
 mudarem inputs/código, recapture e repita as validações; não recicle resultados antigos.
 
+## 6a. Revisão final por outro LLM
+
+Quando a implementação se declara pronta, com os gates do §6 verdes, a limpeza feita (§7,
+`remove` e `verify-clean`) e tudo commitado, **outro LLM faz um code review completo** do PR ou,
+sem PR, do diff da base ao resultado. Sem outro LLM disponível ou autorizado, revisa um
+**agente novo, diferente de quem implementou**, com o motivo registrado. Nunca o Oráculo,
+nunca inline. Siga [final-review.md](references/final-review.md):
+
+`final-review.mjs prepare` → revisor lê tudo → `record` → `check`
+
+Achado procedente volta ao implementer, e o mesmo revisor confere a correção em nova rodada.
+`score` e `close` recusam revisor que escreveu código, arquivo sem leitura, achado aberto
+ou revisão anterior à última alteração. Esta etapa não abre PR nem comenta nele sem pedido.
+
 ## 7. Limpeza, fechamento e relatório
 
 ```bash
@@ -356,7 +379,7 @@ novas capturas nativas, mas não remove um job do agendador por conta própria.
 No fallback sem Git, não execute os dois comandos de worktree. Remove nunca força
 exclusão de trabalho sujo/não integrado. Recursos de outras runs permanecem intactos.
 Score retorna blockers: pontuação, cobertura, testes finais, hooks, freshness, gates
-e acompanhamento. **Só close grava status closed**, após validar tudo e selar a run.
+acompanhamento e revisão final. **Só close grava status closed**, após validar tudo e selar a run.
 HTML recalcula o resultado e distingue relatório histórico de validação do código atual.
 Pode gerar HTML parcial a qualquer momento, sem declarar conclusão.
 
@@ -367,6 +390,7 @@ alterados pela run também precisam de destinação explícita. Não deixe esses
 pendentes sem informar: o próximo `add` recusa alterações de packs anteriores.
 O commit do pack preserva o selo, pois não muda o conteúdo de produto verificado.
 
-No resultado, informe branch into, entregas, comandos/resultados, pendências reais,
+No resultado, informe branch into, entregas, comandos/resultados, quem fez a revisão final
+(agente, LLM e, se não foi outro LLM, o motivo), pendências reais,
 alterações de acompanhamento e path absoluto do HTML. Abrir PR/push/deploy depende do
 pedido e das regras do projeto; não são efeitos implícitos de obter score 10.

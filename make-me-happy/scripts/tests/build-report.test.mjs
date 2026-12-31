@@ -62,8 +62,8 @@ const FULL = {
       {
         id: 'T-001', title: 'Cap ids at 200', slice: 'jobs', worktree: 1, status: 'DONE', depends_on: [], refs: ['RF-01'],
         tests_added: 2, red_green: true, immutability: true,
-        red: { test: 'TestCapRejects201', file: 'jobs_test.go', command: 'go test -run TestCap', output_excerpt: 'expected 400, got 200', at: '2026-10-01T08:30:00Z' },
-        green: { command: 'go test -run TestCap', output_excerpt: 'ok jobs 0.41s', at: '2026-10-01T08:40:00Z' },
+        red: { ok: false, test: 'TestCapRejects201', file: 'jobs_test.go', command: 'go test -run TestCap', output_excerpt: 'expected 400, got 200', at: '2026-10-01T08:30:00Z' },
+        green: { ok: true, command: 'go test -run TestCap', output_excerpt: 'ok jobs 0.41s', at: '2026-10-01T08:40:00Z' },
         reversal: { done: true, output_excerpt: 'reverted → FAIL expected 400' },
         tests: ['TestCapRejects201', 'TestCapAccepts200'],
         files: ['jobs.go', 'jobs_test.go'],
@@ -72,8 +72,8 @@ const FULL = {
       {
         id: 'T-002', title: 'Document the cap', slice: 'docs', worktree: 2, status: 'DONE', depends_on: ['T-001'], refs: [],
         tests_added: 1, red_green: true, immutability: false,
-        red: { command:'test docs', test: 'TestDocMentionsCap', output_excerpt: 'doc lacks "200"' },
-        green: { command:'test docs', output_excerpt: 'ok' },
+        red: { ok: false, command:'test docs', test: 'TestDocMentionsCap', output_excerpt: 'doc lacks "200"' },
+        green: { ok: true, command:'test docs', output_excerpt: 'ok' },
         reversal: { done: false, note: 'pure addition' },
         tests: ['TestDocMentionsCap'], files: ['docs/api.md'], commits: [{ sha: 'cafebabe02', message: 'docs: cap' }],
       },
@@ -314,7 +314,7 @@ test('unapplied result files cannot override or enrich canonical task state', ()
         validation_reason: 'Docs only', checks: [{ command: 'check current docs', output_excerpt: 'current example passed', ok: true }] },
     ] },
     'results/T-001.json': { id: 'T-001', status: 'DONE', tests_added: 99, red_green: true,
-      red: { command: 'old command', output_excerpt: 'STALE RED' }, green: { command: 'old command', output_excerpt: 'STALE GREEN' }, commits: ['stalecommit'] },
+      red: { ok: false, command: 'old command', output_excerpt: 'STALE RED' }, green: { ok: true, command: 'old command', output_excerpt: 'STALE GREEN' }, commits: ['stalecommit'] },
     'results/T-002-0.json': { id: 'T-002', expected_version: 0, patch: { status: 'BLOCKED', checks: [] } },
   });
   const pack = loadPack(dir);

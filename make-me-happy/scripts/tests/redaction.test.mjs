@@ -81,8 +81,8 @@ function leakFixture(t) {
         tests_added: 1,
         red_green: true,
         validation: 'red-green',
-        red: { command: `node ${repo}/node_modules/.bin/test -- cap`, output_excerpt: `expected 400 at ${repo}/src/cap.js:12` },
-        green: { command: `node ${repo}/node_modules/.bin/test -- cap`, output_excerpt: '1 passed' },
+        red: { ok: false, command: `node ${repo}/node_modules/.bin/test -- cap`, output_excerpt: `expected 400 at ${repo}/src/cap.js:12` },
+        green: { ok: true, command: `node ${repo}/node_modules/.bin/test -- cap`, output_excerpt: '1 passed' },
         tests: ['rejects above cap'],
         files: ['src/cap.js'],
       },
@@ -94,15 +94,15 @@ function leakFixture(t) {
       status: 'DONE',
       tests_added: 1,
       red_green: true,
-      red: { command: `node ${repo}/node_modules/.bin/test -- cap`, output_excerpt: `expected 400 at ${repo}/src/cap.js:12` },
-      green: { command: `node ${repo}/node_modules/.bin/test -- cap`, output_excerpt: '1 passed' },
+      red: { ok: false, command: `node ${repo}/node_modules/.bin/test -- cap`, output_excerpt: `expected 400 at ${repo}/src/cap.js:12` },
+      green: { ok: true, command: `node ${repo}/node_modules/.bin/test -- cap`, output_excerpt: '1 passed' },
       tests: ['rejects above cap'],
       files: ['src/cap.js'],
     },
   });
   write('progress/T-1.json', { id: 'T-1', note: `rodando em ${HOME}/Developer`, at: '2026-10-31T00:00:00Z' });
   write('worktrees.json', { skipped: true, reason: 'repo sem Git' });
-  write('tests.json', { cmd: `node ${repo}/node_modules/.bin/test`, ok: true, failed: 0 });
+  write('tests.json', { cmd: `node ${repo}/node_modules/.bin/test`, ok: true, failed: 0, passed: 1, total: 1 });
   write('coverage.json', { pct: 95, floor: 90, tool: 'fixture' });
   write('immutability.json', { green: true, tests: ['contract'], command: `node ${repo}/node_modules/.bin/test contract` });
   write('payloads.json', []);

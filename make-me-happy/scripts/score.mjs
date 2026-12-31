@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { aggregateVerdict, HOOK_IDS } from './hooks.mjs';
+import { finalReviewHistory, finalReviewStatus, resolvedFindings } from './final-review.mjs';
 import {
   captureEvidence,
   validEvidence,
@@ -82,6 +83,13 @@ export function immutabilityTests(immut) {
     .map(String);
 }
 
+/** A suíte passou e executou algum teste. Sem contagem, não há como saber. */
+function suitePassed(tests) {
+  const { ok, failed, passed, total, skipped = 0 } = tests || {};
+  const ran = passed ?? (total == null ? null : total - skipped);
+  return ok === true && failed === 0 && Number(ran) > 0 && (total == null || Number(ran) <= Number(total));
+}
+
 function readCoverage(dir) {
   const doc = loadJson(path.join(dir, 'coverage.json'), null);
   const meta = loadJson(path.join(dir, 'run-meta.json'), {});
@@ -109,7 +117,12 @@ function readCoverage(dir) {
   };
 }
 
-export function taskValidation(t) {
+/** Resultado de um comando: true passou, false falhou, null não informado. */
+const outcome = (p) =>
+  p.ok === false || Number(p.exit_code) > 0 || Number(p.failed) > 0 ? false : p.ok === true || p.exit_code === 0 ? true : null;
+
+/** `sealed`: pack fechado antes de `ok` ser exigido em red e green. */
+export function taskValidation(t, { sealed = false } = {}) {
   const proof = (p) =>
     p && typeof p === 'object' && (p.command || p.cmd) && (p.output_excerpt || p.output || p.note);
   if (t.validation === 'characterization')
@@ -122,7 +135,8 @@ export function taskValidation(t) {
       t.checks.length > 0 &&
       t.checks.every((c) => proof(c) && c.ok === true)
     );
-  return t.red_green === true && Number(t.tests_added) >= 1 && proof(t.red) && proof(t.green);
+  return t.red_green === true && Number(t.tests_added) >= 1 && proof(t.red) && proof(t.green) &&
+    (sealed || (outcome(t.red) === false && outcome(t.green) === true));
 }
 
 function validPlan(tasks) {
@@ -153,6 +167,8 @@ export function scorePack(dir, { historical = false } = {}) {
   const tasksDoc = loadJson(path.join(dir, 'TASKS.json'), { tasks: [] });
   const tasks = Array.isArray(tasksDoc.tasks) ? tasksDoc.tasks : [];
   const immut = loadJson(path.join(dir, 'immutability.json'), { green: false });
+  // Pack fechado mantém a regra da época; as mais novas valem para o que ainda vai fechar.
+  const seal = historical ? validSeal(dir) : null;
   const wt = loadJson(path.join(dir, 'worktrees.json'), { slices: [], skipped: false });
   const standards = axisVerdict(dir, 'standards');
   const spec = axisVerdict(dir, 'spec');
@@ -170,20 +186,24 @@ export function scorePack(dir, { historical = false } = {}) {
       : `${tasks.filter((t) => t.status === 'DONE').length}/${tasks.length} DONE`,
   });
 
-  const rg = tasks.length > 0 && tasks.every((t) => t.status !== 'DONE' || taskValidation(t));
+  const rg = tasks.length > 0 && tasks.every((t) => t.status !== 'DONE' || taskValidation(t, { sealed: !!seal }));
   gates.push({
     id: 'red-green',
     ok: rg && tasks.length > 0,
     detail: rg
       ? 'each DONE has evidence appropriate to its validation kind'
-      : 'missing validation evidence on a DONE task',
+      : 'missing validation evidence on a DONE task (red needs ok:false, green needs ok:true)',
   });
 
   const immutNames = immutabilityTests(immut);
+  const immutRed = seal ? [] : [immut?.tests, immut?.suite].flat().filter((t) => t?.green === false || t?.ok === false || /^(fail|red$|reject)/i.test(t?.status || ''));
+  if (!seal && Number(immut?.failed) > 0) immutRed.push(immut);
   gates.push({
     id: 'immutability',
-    ok: immut.green === true && immutNames.length > 0,
-    detail: immut.green
+    ok: immut.green === true && immutNames.length > 0 && immutRed.length === 0,
+    detail: immutRed.length
+      ? `${immutRed.length} contract test(s) red`
+      : immut.green
       ? immutNames.length
         ? `${immutNames.length} contract test(s) green`
         : 'green'
@@ -198,19 +218,7 @@ export function scorePack(dir, { historical = false } = {}) {
     correctness === 'APPROVE' &&
     ['standards', 'spec', 'correctness'].every((axis) => {
       const d = loadJson(path.join(dir, 'reviews', `${axis}.json`), null);
-      return (
-        d?.axis === axis &&
-        Array.isArray(d.findings) &&
-        new Set(d.findings.map((f) => f?.id)).size === d.findings.length &&
-        d.findings.every(
-          (f) =>
-            f &&
-            typeof f.id === 'string' &&
-            f.id &&
-            ['critical', 'high', 'medium', 'low', 'info'].includes(f.severity) &&
-            (f.status === 'fixed' || (f.status === 'wontfix' && !['high', 'critical'].includes(f.severity))),
-        )
-      );
+      return d?.axis === axis && resolvedFindings(d);
     });
   gates.push({
     id: 'review',
@@ -219,7 +227,6 @@ export function scorePack(dir, { historical = false } = {}) {
   });
 
   const slices = wt.slices || [];
-  const seal = historical ? validSeal(dir) : null;
   const wtOk =
     wt.skipped === true ||
     (slices.length > 0 &&
@@ -276,10 +283,10 @@ export function scorePack(dir, { historical = false } = {}) {
     blockers.push({ step: 'setup', reason: 'architecture map missing or pending' });
   if (!planOk) blockers.push({ step: 'planner', reason: 'invalid task IDs or dependency graph' });
   const tests = loadJson(path.join(dir, 'tests.json'));
-  const testsOk = tests?.ok === true && tests.failed === 0 && !!(tests.cmd || tests.command);
-  if (!testsOk) blockers.push({ step: 'immutability', reason: 'final test suite missing or failed' });
-  const hooks = aggregateVerdict(dir);
-  if (hooks.verdict !== 'PASS') blockers.push({ step: 'review', reason: 'hooks failed or incomplete' });
+  const testsOk = (seal ? tests?.ok === true && tests.failed === 0 : suitePassed(tests)) && !!(tests.cmd || tests.command);
+  if (!testsOk) blockers.push({ step: 'immutability', reason: 'final test suite missing, failed or without executed tests (tests.json: ok, failed, passed, total)' });
+  const hooks = aggregateVerdict(dir, { sealed: !!seal });
+  if (hooks.verdict !== 'PASS') blockers.push({ step: 'review', reason: `hooks failed or incomplete: ${hooks.hooks.filter((h) => h.blocking).map((h) => `${h.hook}=${h.verdict}`).join(', ')}` });
   if (!scope || scope.ui_touched == null)
     blockers.push({ step: 'ui-acceptance', reason: 'UI scope unknown' });
   if (
@@ -327,12 +334,15 @@ export function scorePack(dir, { historical = false } = {}) {
     blockers.push({ step: 'project-gates', reason: 'project gates missing, stale, failed or OPEN' });
   if (!trackingComplete)
     blockers.push({ step: 'project-gates', reason: 'canonical project tracking not reconciled' });
+  // Pack já selado não é reavaliado: os anteriores à 1.15 não tinham esta etapa.
+  const finalReview = seal ? null : finalReviewStatus(dir, current);
+  for (const reason of finalReview?.reasons || []) blockers.push({ step: 'final-review', reason });
   return {
     score: points,
     max: 10,
     coverage,
     pack_closable: packClosable,
-    closable: packClosable && projectComplete && trackingComplete,
+    closable: packClosable && projectComplete && trackingComplete && (!finalReview || finalReview.ok),
     historical: !!seal,
     evidence: current,
     evidence_checks: evidenceChecks,
@@ -340,6 +350,7 @@ export function scorePack(dir, { historical = false } = {}) {
     hooks,
     project_complete: projectComplete,
     tracking_complete: trackingComplete,
+    final_review: finalReview || finalReviewHistory(dir),
     blockers,
     gates,
   };

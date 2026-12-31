@@ -15,8 +15,10 @@ para fechamento: adote a run e reexecute suas verificações.
 | report-watch-history/token.json | Monitor; confirmação terminal preservada ao reiniciar |
 | report.html | Gerador atômico, por evento e pelo monitor de dez minutos |
 | worktrees.json | worktrees.mjs; nunca reconstruir sem conciliar Git |
-| tests.json, coverage.json, immutability.json | Oracle a partir da execução final |
+| tests.json, coverage.json, immutability.json | Oracle a partir da execução final; tests.json traz `cmd`, `ok`, `failed`, `passed` e `total`, e suíte sem teste executado não fecha |
 | reviews/axis.json + .md | Reviewer do eixo; Oracle carimba |
+| reviews/final.json + .md | final-review.mjs record, com a resposta do revisor final; já carimbado |
+| reviews/final-scope.json | final-review.mjs prepare: base, arquivos e evidência do código a revisar |
 | hooks/arch-map.json | init/Atlas ou explorer manual |
 | hooks/diff-facts.json, deps-freshness.json | hooks.mjs |
 | hooks/ui-scope.json, ui/runs/*, ui/journeys/*, ui/boot.json | ui-acceptance.mjs |
@@ -43,7 +45,8 @@ Pós-close o pack é redigido: `repo_root` = `<repo>` (+ `repo_root_name` com o
 basename), `spec` e paths de worktree relativos ao repo, sem home/paths absolutos em
 qualquer artefato. `adopt --root` reassocia a raiz real ao retomar.
 Steps: explore, planner, worktrees, implement, immutability, ui-acceptance, review,
-score, clean, project-gates. Cada passo tem status in_progress|done|failed|skipped,
+score, clean, project-gates, final-review. `final_reviewer` guarda a escolha do setup:
+`{"host":"Claude","llm":"GPT (Codex)"}` ou `{"host":"Claude","agent_only":true,"reason":"..."}`. Cada passo tem status in_progress|done|failed|skipped,
 started_at, finished_at quando aplicável e note opcional. Use `run-meta step`.
 
 ## TASKS.json
@@ -70,12 +73,15 @@ invalida evidências anteriores do plano, como alterações nos demais inputs.
 
 Modos de validação e campos de conclusão:
 
-- red-green: tests_added≥1, red_green:true, red e green com command e output_excerpt
-  reais. tests[], files[], commits:[{sha,message}], reversal:{done,output_excerpt|note}.
+- red-green: tests_added≥1, red_green:true, red com ok:false e green com ok:true, ambos com command e
+  output_excerpt reais (`exit_code` também vale no lugar de `ok`). tests[], files[], commits:[{sha,message}], reversal:{done,output_excerpt|note}.
 - characterization: before e after com ok:true, command e output_excerpt; caracterização
   já verde antes do refactor. Não afirmar que houve RED.
 - check: kind:docs|config, validation_reason e checks:[{ok:true,command,output_excerpt}].
   Apenas mudanças sem novo comportamento; reviewer avalia a adequação.
+
+Toda task DONE tem `authors:[{agent,llm}]`: cada agente que escreveu código dela e o modelo dele.
+O helper só acrescenta autores. Não invalida evidência; é a base para apurar a independência da revisão final.
 
 Resultados individuais usam `{id, expected_version, patch}`. O helper não permite
 alterar id/worktree/depends_on via resultado; aplica somente a task e incrementa a
@@ -164,18 +170,33 @@ ilustrativo: o helper precisa gravar a evidência real.
 Eixos: standards|spec|correctness. Todos precisam APPROVE. Spec ausente/draft não é
 SKIP aceitável. Continue escrevendo Markdown com o mesmo verdict para leitura humana.
 
+Revisão final ([final-review.md](final-review.md)), além dos campos acima:
+
+```json
+{"axis":"final","verdict":"APPROVE","round":1,"summary":"...",
+ "reviewer":{"agent":"Juiz","llm":"GPT (Codex)"},"fallback_reason":"só se for do mesmo LLM de um autor",
+ "findings":[],"files_reviewed":["src/cart.js"],
+ "files_skipped":[{"file":"package-lock.json","reason":"gerado"}],"rounds":[],"evidence":{}}
+```
+
+O modo (`other-llm` ou `other-agent`) é apurado em `score.json.final_review`, não declarado aqui.
+`files_reviewed` cobre todo `files` de final-scope.json; só os de `skippable` cabem em `files_skipped`. Achado
+retirado pelo revisor usa `status:"withdrawn"` com `reason`, exclusivo desta revisão.
+
 Hook usa `hook` em vez de axis. IDs: arch-alignment, reinvention, security, performance,
 overengineering, deps-freshness, ui-acceptance. Verdict: APPROVE|REJECT|SKIP|OPEN.
 Findings: id estável, severity critical|high|medium|low|info, status open|fixed|wontfix.
 High/critical não resolvido exige correção ou waiver concreto, inclusive wontfix.
 JSON malformado/incoerente não aprova. Histórico nunca é apagado em reruns.
 
-OPEN registra falta de execução/infraestrutura; não equivale a ausência de finding.
+OPEN registra falta de execução/infraestrutura; não equivale a ausência de finding. Nos cinco hooks
+semânticos, OPEN e SKIP bloqueiam o fechamento: rode o hook ou, por decisão do usuário, registre
+`hooks.mjs waive --hook ID --finding @verdict --reason "..."`. Só em deps-freshness o OPEN não bloqueia.
 Achado ≥high continua bloqueando em qualquer verdict. Tool obrigatória do projeto
 indisponível também entra como OPEN em project-gates e impede conclusão final.
 
 Waivers são produzidos pelo CLI: hook, finding, fingerprint, reason do usuário e at.
-`--finding '*'` expande os findings existentes naquele instante; não autoriza futuros.
+`--finding '*'` expande os findings existentes naquele instante; não autoriza futuros nem a falta de revisão (`@verdict`).
 ID estável não basta se a condição mudou: fingerprint também deve corresponder.
 
 Deps: preservar manifest, ecosystem, name, current e condição. Defasagem cronológica

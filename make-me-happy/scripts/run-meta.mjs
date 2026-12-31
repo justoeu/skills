@@ -15,6 +15,7 @@ import {
   artifactIdentity,
 } from './state-io.mjs';
 import { scorePack, renderTasksMd } from './score.mjs';
+import { mergeAuthors } from './final-review.mjs';
 import { buildArchMapFromAtlas } from './hooks.mjs';
 import { STEPS, STEP_STATUS } from './steps.mjs';
 import { refreshAfterMutation } from './build-report.mjs';
@@ -162,6 +163,7 @@ export function updateTask(dir, result) {
       throw new Error('task patch must preserve identity and ownership');
     if (patch.status && !['OPEN', 'IN_PROGRESS', 'DONE', 'BLOCKED'].includes(patch.status))
       throw new Error('invalid task status');
+    if ('authors' in patch) patch.authors = mergeAuthors(row.authors, patch.authors);
     Object.assign(row, patch, { version: (row.version || 0) + 1 });
     writeJson(path.join(dir, 'TASKS.json'), doc);
     syncTasks(dir);
@@ -179,6 +181,8 @@ export function stampFile(dir, file, snapshot) {
     if (!snapshot) throw new Error('snapshot captured before verification is required');
     const target = within(dir, file),
       doc = readJson(target);
+    if (/^reviews\/final(-scope)?\.json$/.test(path.normalize(file)))
+      throw new Error('a revisão final é carimbada por final-review.mjs prepare e record');
     if (!doc || Array.isArray(doc)) throw new Error('evidence artifact must be a JSON object');
     const stamped = attachEvidence(dir, doc, snapshot);
     writeJson(target, stamped);

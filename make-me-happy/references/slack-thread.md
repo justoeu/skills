@@ -27,10 +27,11 @@ crie canal sem o usuário pedir.
 | implementer da slice N | Bigorna-N |
 | immutability · ui-acceptance | Lacre · Vitrine |
 | spec · standards · correctness reviewer | Contrato · Régua · Lupa |
+| final-reviewer | Juiz |
 | hooks: arch · reinvention · security | Alicerce · Memória · Cadeado |
 | hooks: performance · overengineering · deps | Cronômetro · Tesoura · Almoxarife |
 
-O nome é único na run e não troca de papel nem de LLM. O escopo diz o que o agente faz
+O nome é único na run e não troca de papel nem de LLM. Em `--llm`, informe o modelo, não a ferramenta. O escopo diz o que o agente faz
 **e** quais tasks ou pastas são dele. Registre só quem vai trabalhar e poste EQUIPE com a
 lista (nome, LLM, escopo) depois do planejamento e quando ela mudar.
 
@@ -103,6 +104,7 @@ Só esperando? Espera nativa, com intervalo de minutos; nunca laço curto.
 4. O Oráculo confere que o commit existe na slice, repete os testes, aplica o resultado e
    chama a revisão. "Passou aqui" na thread não é evidência.
 5. A revisão de código fica com agente diferente do autor; com mais de um LLM, com outro LLM.
+   A [revisão final](final-review.md) é obrigatória e segue regras próprias.
    REJECT volta ao dono pela thread. Repita até não haver achado bloqueante.
 6. Sem resposta no prazo: DECISAO retirando a task. Antes de passar a outro, confira
    commits e alterações da slice; preserve o que houver e não ponha dois agentes nela.

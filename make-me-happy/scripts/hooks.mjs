@@ -13,7 +13,8 @@
  * hooks/<id>.json; `verdict` agrega tudo, aplica waivers e decide o exit code.
  * Semântica de bloqueio: achado aberto com severity >= --fail-severity
  * (default high) e sem waiver → FAIL → o pack não fecha (mesma régua da
- * cobertura). Verdict OPEN (registry sem rede, hook não aplicável) nunca derruba.
+ * cobertura). OPEN ou SKIP em hook semântico é revisão que não aconteceu: bloqueia até
+ * rodar ou o usuário aceitar (waive --finding @verdict). Em deps-freshness, OPEN não derruba.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -29,6 +30,8 @@ export const HOOK_IDS = [
   'deps-freshness',
   'ui-acceptance',
 ];
+/** Hooks que dependem da leitura de um agente: sem veredito, ninguém revisou. */
+const SEMANTIC_HOOKS = HOOK_IDS.filter((id) => !['deps-freshness', 'ui-acceptance'].includes(id));
 export const HOOK_LABEL = {
   'arch-alignment': 'Arquitetura ↔ SDD',
   reinvention: 'Não reinventar a roda',
@@ -597,7 +600,15 @@ export function findingFingerprint(hook, f) {
   });
 }
 
-export function aggregateVerdict(outDir, { failSeverity = 'high', require = 'all' } = {}) {
+/** Lacuna de um hook semântico sem revisão, na forma de achado, para receber waiver como os outros. */
+function verdictGap(hook, doc) {
+  const verdict = String(doc?.verdict || '').toUpperCase();
+  if (!SEMANTIC_HOOKS.includes(hook) || !['OPEN', 'SKIP'].includes(verdict)) return null;
+  return { id: '@verdict', severity: 'high', title: `${verdict}: ${doc.summary || 'sem motivo'}` };
+}
+
+/** `sealed`: pack já fechado; vale a regra da época. */
+export function aggregateVerdict(outDir, { failSeverity = 'high', require = 'all', sealed = false } = {}) {
   const hooksDir = path.join(outDir, 'hooks');
   const waivers = loadJson(path.join(hooksDir, 'waivers.json'), { waivers: [] }).waivers || [];
   const isWaived = (hook, finding) =>
@@ -673,7 +684,12 @@ export function aggregateVerdict(outDir, { failSeverity = 'high', require = 'all
     const blocking =
       findings.some((f) => SEVERITY_ORDER.indexOf(f.severity) >= threshold) ||
       (verdict === 'REJECT' && unresolved.length === 0);
-    rows.push({ hook: id, verdict, open: findings.length, worst, blocking, missing: false });
+    const gap = sealed ? null : verdictGap(id, doc);
+    const unreviewed = !!gap && !isWaived(id, gap);
+    rows.push({
+      hook: id, verdict, open: findings.length, worst, blocking: blocking || unreviewed, missing: false,
+      ...(unreviewed && { note: 'sem revisão: rode o hook ou registre a decisão do usuário' }),
+    });
   }
   const failing = rows.filter((r) => r.blocking);
   const verdict =
@@ -741,7 +757,7 @@ async function main() {
     for (const row of v.hooks) {
       const label = HOOK_LABEL[row.hook] || row.hook;
       console.log(
-        `${row.blocking ? 'FAIL' : row.verdict === 'MISSING' ? '—' : 'ok  '} ${label}: ${row.verdict}${row.open ? ` (${row.open} aberto(s), pior ${row.worst})` : ''}`,
+        `${row.blocking ? 'FAIL' : row.verdict === 'MISSING' ? '—' : 'ok  '} ${label}: ${row.verdict}${row.open ? ` (${row.open} aberto(s), pior ${row.worst})` : ''}${row.note ? ` — ${row.note}` : ''}`,
       );
     }
     console.log(`hooks verdict: ${v.verdict}${v.waivers ? ` · ${v.waivers} waiver(s)` : ''}`);
@@ -754,13 +770,13 @@ async function main() {
     const finding = arg('finding', null);
     const reason = arg('reason', null);
     if (!hook || !finding || !reason) {
-      console.error('usage: hooks.mjs waive --dir $OUT --hook <id> --finding <id|*> --reason "..."');
+      console.error('usage: hooks.mjs waive --dir $OUT --hook <id> --finding <id|@verdict|*> --reason "..."');
       process.exit(2);
     }
     const file = path.join(hooksDir, 'waivers.json');
     const report = loadJson(path.join(hooksDir, `${hook}.json`), null);
-    const selected = (report?.findings || []).filter(
-      (f) => f.status !== 'fixed' && (finding === '*' || f.id === finding),
+    const selected = [...(report?.findings || []), verdictGap(hook, report)].filter(Boolean).filter(
+      (f) => f.status !== 'fixed' && (f.id === finding || (finding === '*' && f.id !== '@verdict')),
     );
     if (!HOOK_IDS.includes(hook) || !selected.length)
       throw new Error('waiver must identify existing unresolved findings');

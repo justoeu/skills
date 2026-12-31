@@ -73,12 +73,19 @@ Arquivo exclusivo `OUT/results/T-001-<versão>.json` ou resultado estruturado ao
 ```json
 {"id":"T-001","expected_version":0,"patch":{
  "status":"DONE","tests_added":1,"red_green":true,
- "red":{"command":"npm test -- cap","output_excerpt":"expected 400, got 200"},
- "green":{"command":"npm test -- cap","output_excerpt":"1 passed"},
+ "red":{"ok":false,"command":"npm test -- cap","output_excerpt":"expected 400, got 200"},
+ "green":{"ok":true,"command":"npm test -- cap","output_excerpt":"1 passed"},
  "reversal":{"done":true,"output_excerpt":"same assertion fails without the fix"},
  "tests":["rejects above cap"],"files":["src/cap.js"],
- "commits":[{"sha":"abc123","message":"fix cap"}]}}
+ "commits":[{"sha":"abc123","message":"fix cap"}],
+ "authors":[{"agent":"Bigorna-1","llm":"Claude Opus"}]}}
 ```
+
+`authors` traz seu NOME e o **modelo** que você é, não a ferramenta. Ao mudar código de task que já
+tem autores, envie só você: o helper acrescenta. Quem escreveu não pode fazer a revisão final.
+
+Correção pedida pela [revisão final](../references/final-review.md) chega depois da limpeza, sem slice: trabalhe
+direto na branch de integração, sozinho, com teste e commit próprio.
 
 O Oracle aplica via run-meta.mjs task. expected_version é a versão lida, incrementada
 pelo helper a cada aplicação. Resultado desatualizado exige releitura e conciliação;

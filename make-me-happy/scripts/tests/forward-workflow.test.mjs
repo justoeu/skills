@@ -99,10 +99,10 @@ test('above shipping threshold', () => assert.equal(cart.total([{ priceCents: 10
   git(['add', 'src/cart.mjs', 'test/cart.test.mjs'], slice1.dir);
   git(['commit', '-m', 'feat: cart shipping total'], slice1.dir);
   task('T-001', 1, { status: 'DONE', tests_added: 4, red_green: true, immutability: true,
-    red: { command: testCmd, output_excerpt: '9999 !== 11499' }, green: { command: testCmd, output_excerpt: '# pass 7; # fail 0' },
+    red: { ok: false, command: testCmd, output_excerpt: '9999 !== 11499' }, green: { ok: true, command: testCmd, output_excerpt: '# pass 7; # fail 0' },
     reversal: { done: true, output_excerpt: 'Removing shipping reproduces 9999 !== 11499' },
     tests: ['empty total is zero', 'below shipping threshold', 'at shipping threshold', 'above shipping threshold'],
-    files: ['src/cart.mjs', 'test/cart.test.mjs'], commits: [{ sha: git(['rev-parse', 'HEAD'], slice1.dir) }] });
+    files: ['src/cart.mjs', 'test/cart.test.mjs'], commits: [{ sha: git(['rev-parse', 'HEAD'], slice1.dir) }], authors: [{ agent: 'Bigorna-1', llm: 'Claude' }] });
   wt('merge', ['--index', '1']);
   assert.equal(JSON.parse(helper('resume.mjs', ['--root', root])).next_step, 'implement');
   helper('run-meta.mjs', ['sync', '--dir', out]);
@@ -114,7 +114,7 @@ test('above shipping threshold', () => assert.equal(cart.total([{ priceCents: 10
   git(['add', 'README.md'], slice2.dir);
   git(['commit', '-m', 'docs: cart shipping example'], slice2.dir);
   const docsResult = task('T-002', 1, { status: 'DONE', checks: [{ command: `${process.execPath} --input-type=module -e ${quote(example)}`, output_excerpt: '2500', ok: true }],
-    files: ['README.md'], commits: [{ sha: git(['rev-parse', 'HEAD'], slice2.dir) }] });
+    files: ['README.md'], commits: [{ sha: git(['rev-parse', 'HEAD'], slice2.dir) }], authors: [{ agent: 'Bigorna-2', llm: 'Claude' }] });
   wt('merge', ['--index', '2']);
   wt('merge', ['--index', '2']);
   assert.match(helper('run-meta.mjs', ['task', '--dir', out, '--result', docsResult], { fails: true }), /stale task result/);
@@ -165,6 +165,19 @@ test('above shipping threshold', () => assert.equal(cart.total([{ priceCents: 10
   stamp('tracking.json');
   wt('remove');
   wt('verify-clean');
+  assert.equal(JSON.parse(helper('resume.mjs', ['--root', root])).next_step, 'final-review');
+  assert.match(helper('run-meta.mjs', ['close', '--dir', out], { fails: true }), /revisão final independente não executada/);
+  assert.match(helper('final-review.mjs', ['prepare', '--dir', out], { fails: true }), /pergunte ao usuário/);
+  helper('final-review.mjs', ['choose', '--dir', out, '--host', 'Claude', '--llm', 'GPT (Codex)']);
+  assert.equal(JSON.parse(helper('resume.mjs', ['--root', root])).final_reviewer.llm, 'GPT (Codex)');
+  const prepared = JSON.parse(helper('final-review.mjs', ['prepare', '--dir', out]));
+  t.after(() => fs.rmSync(prepared.dir, { recursive: true, force: true }));
+  assert.deepEqual(prepared.files, ['.gitignore', 'README.md', 'src/cart.mjs', 'test/cart.test.mjs']);
+  assert.equal(fs.readFileSync(path.join(prepared.dir, 'repo/src/cart.mjs'), 'utf8'), finalCode);
+  const reply = path.join(prepared.dir, 'reply.txt');
+  write(reply, '```json\n' + JSON.stringify({ verdict: 'APPROVE', summary: 'Full diff read against RF-1 and RF-2.', findings: [], files_reviewed: prepared.files }) + '\n```\n');
+  helper('final-review.mjs', ['record', '--dir', out, '--reply', reply, '--agent', 'Juiz', '--llm', 'GPT (Codex)']);
+  assert.equal(JSON.parse(helper('final-review.mjs', ['check', '--dir', out])).mode, 'other-llm');
   const score = JSON.parse(helper('score.mjs', ['--dir', out]));
   assert.equal(score.score, 10);
   assert.equal(score.closable, true);
@@ -173,6 +186,7 @@ test('above shipping threshold', () => assert.equal(cart.total([{ priceCents: 10
   const html = fs.readFileSync(path.join(out, 'report.html'), 'utf8');
   assert.match(html, /Checks ✓/);
   assert.match(html, /2500/);
+  assert.match(html, /Revisão final independente[\s\S]*Juiz[\s\S]*GPT \(Codex\)[\s\S]*outro LLM/);
   assert.doesNotMatch(html, /R→G ✗|DONE sem evidência RED/);
   const history = JSON.parse(helper('resume.mjs', ['--root', root], { fails: true }));
   assert.equal(history.resumable, false);

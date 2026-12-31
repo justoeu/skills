@@ -357,7 +357,7 @@ test('close espera a mensagem que está sendo gravada e a redige', async (t) => 
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mmh-slack-close-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   writeJson(path.join(root, 'TASKS.json'), { tasks: [{ id: 'T-1', title: 'x', status: 'DONE', worktree: 1, tests_added: 1, red_green: true,
-    red: { command: 'a', output_excerpt: 'b' }, green: { command: 'a', output_excerpt: 'b' } }] });
+    red: { ok: false, command: 'a', output_excerpt: 'b' }, green: { ok: true, command: 'a', output_excerpt: 'b' } }] });
   writeJson(path.join(root, 'worktrees.json'), { skipped: true, reason: 'fixture' });
   writeJson(path.join(root, 'coverage.json'), { pct: 95 });
   writeJson(path.join(root, 'immutability.json'), { green: true, tests: ['contrato'] });

@@ -5,6 +5,7 @@
  * Este script NÃO chama o Slack e não conhece token. Ele prepara e confere a mensagem;
  * quem envia é a ferramenta de Slack autorizada na sessão. Uma run = uma thread.
  */
+import { llmFamily } from './final-review.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readJson, writeJson, withSlackLock, validSeal, findRoot } from './state-io.mjs';
@@ -129,12 +130,15 @@ export function registerAgent(dir, { name, role, scope, llm }) {
   if (/[[\]·\n]/.test(name + role + llm)) throw new Error('name, role e llm não aceitam colchetes, · ou quebra de linha');
   checkSize(name + role + llm, 200, 'nome, papel e LLM');
   scope = cleanField(dir, scope, 'escopo');
+  if (role === 'implementer' && !llmFamily(llm))
+    throw new Error('em --llm, informe o modelo, não só a ferramenta (ex.: "GLM-5 (OpenCode)"); modelo desconhecido: fornecedor/modelo');
   return update(dir, (state) => {
     active(state);
     const same = state.agents.find((a) => a.name.toLowerCase() === name.toLowerCase());
-    if (same && (same.role !== role || same.llm !== llm))
+    const completes = same && same.role === role && !llmFamily(same.llm) && llmFamily(llm);
+    if (same && !completes && (same.role !== role || same.llm !== llm))
       throw new Error(`nome em uso por ${same.role} (${same.llm}); escolha outro`);
-    if (same) same.scope = scope;
+    if (same) Object.assign(same, { scope, llm });
     else state.agents.push({ name, role, scope, llm, seen_ts: null });
     return { state };
   });
