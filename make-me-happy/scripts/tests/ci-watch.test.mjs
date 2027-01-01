@@ -56,7 +56,8 @@ async function setup(t, { workflows = true, sub = '' } = {}) {
   const push = () => { git('add', '-A', '--', '.', ':(exclude)docs/impl'); git('commit', '-qm', 'x', '--allow-empty'); git('push', '-q', 'origin', 'HEAD'); };
   process.env.FORGEJO_TOKEN = TOKEN;
   t.after(() => { delete process.env.FORGEJO_TOKEN; });
-  const watch = (o) => watchCi(dir, { seconds: 1, interval: 0.02, grace: 0, settle: 0, busy: 1, ...o });
+  // Prazo folgado: com a máquina carregada, 1 s vencia antes da segunda consulta e o vigia devolvia "pending".
+  const watch = (o) => watchCi(dir, { seconds: 30, interval: 0.02, grace: 0, settle: 0, busy: 1, ...o });
   const gate = () => ciStatus(dir, captureEvidence(dir));
   const seal = () => {
     const meta = path.join(dir, 'run-meta.json');
