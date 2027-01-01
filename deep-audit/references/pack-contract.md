@@ -141,6 +141,19 @@ Schema 1 não recebe aprovação automática. Para migrar explicitamente:
    guarde relação de IDs legados no REPORT se útil.
 4. Rode merge, audit-gate e sync; closure gate somente após disposições válidas atuais.
 
+### Da 2.x para a 3.0
+
+O ID passou a incluir pacote e advisory. O título entra só quando nada mais distingue o defeito: sem linha,
+vulnerabilidade sem advisory ou dependência sem `package`. Mudam só esses achados; antes, vários viravam um. Em um pack 2.x aberto, rode merge, lint e sync
+de novo: o lint recusa o ID antigo. Desfecho e revisão guardados pelo ID antigo desses achados precisam ser
+refeitos. Um pack 2.x fechado pode ter perdido achados na fusão; para confiar nele, repita a auditoria.
+
+Sem linha, outro título é outro achado: repita o título da rodada anterior para o mesmo defeito. O que não
+reapareceu fica com `detector_missing`; se for o mesmo defeito com outro título, refute o antigo citando o ID novo.
+
+`merged_from` lista o que foi fundido em cada achado. Item novo ali reabre um achado encerrado. Valores de segredo são omitidos do FINDINGS e dos
+relatórios, mas não dos `agent-*.json` e `sec-deep/` já escritos: o merge avisa em quais arquivos de agente estão.
+
 Os scripts impõem integridade/consistência de evidência em arquivos; não autenticam o
 votante nem impedem alguém com escrita no pack de fabricar todos os registros. O Maestro
 continua responsável pela execução real dos agentes, cobertura da matriz de componentes,

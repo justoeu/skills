@@ -276,8 +276,221 @@ export function dedupeKey(f) {
   const cat = String(f.category || f.classic_pattern || f.package || f.title || '')
     .toLowerCase()
     .slice(0, 80);
-  return `${file}::${line}::${lens}::${cat}`;
+  return [file, line, lens, cat, ...discriminators(f, line)].join('::');
 }
+
+const ADVISORY = [/CVE-\d{4}-\d{4,}/, /GHSA(-[0-9A-Z]{4}){3}/, /(RUSTSEC|PYSEC|MAL)-\d{4}-\d+/, /GO-\d{4}-\d+/];
+const advisoryIn = (text) => ADVISORY.map((re) => text.match(re)?.[0]).find(Boolean) || '';
+const isVulnerability = (f) => /cve|advisor|vuln/i.test(String(f.category || ''));
+
+/** Id do advisory: o campo próprio vale mais que o título, que só conta em achado de vulnerabilidade. */
+export function advisoryOf(f) {
+  for (const value of [f.advisory, f.cve]) {
+    const text = [value].flat().filter(Boolean).join(' ').toUpperCase().trim();
+    if (text) return advisoryIn(text) || text;
+  }
+  return isVulnerability(f) ? advisoryIn(String(f.title || '').toUpperCase()) : '';
+}
+
+/**
+ * O que separa achados de mesma categoria no mesmo ponto: pacote e advisory. O título entra só quando
+ * nada mais distingue o defeito, porque cada rodada o redige de um jeito.
+ */
+function discriminators(f, line) {
+  const pkg = String(f.package || '').toLowerCase();
+  const advisory = advisoryOf(f);
+  const freshness = pkg && /^(outdated_stable|docker_\w+|abandoned)$/i.test(String(f.category || ''));
+  const byTitle = !advisory && (isVulnerability(f) || (normalizeLens(f) === 'deps' && !pkg) || (!line && !freshness));
+  const title = byTitle ? String(f.title || '').toLowerCase().replace(/\s+/g, ' ').trim() : '';
+  const parts = [f.category || f.classic_pattern ? pkg : '', advisory, title];
+  return parts.some(Boolean) ? parts : [];
+}
+
+// ---------- segredos ----------
+
+export const REDACTED = '‹valor omitido›';
+const TOKENS = [
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----(?:(?:\s|\\n|["'])+[A-Za-z0-9+/=]{24,})+(?:(?:\s|\\n|["'])+[A-Za-z0-9+/=]*)?(?:(?:\s|\\n|["'])*-----END [A-Z ]*PRIVATE KEY-----)?/g,
+  /\b(AKIA|ASIA)[0-9A-Z]{16}\b/g,
+  /\b(gh[pousr]_|npm_)[A-Za-z0-9]{20,}/g,
+  /\b(github_pat_|glpat-|xox[abeprs]-|[srp]k_(live|test)_|AIza)[\w-]{16,}/g,
+  /\bsk-(?=[\w-]*\d)[\w-]{20,}/g,
+  /\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*/g,
+  /(?<=:\/\/)[^\s/:@'"]*:[^\s/@'"]+(?=@)/g,
+  /(?<=\b(?:Bearer|Basic)\s{1,3})(?=[\w.~+/=-]*\d)[\w.~+/=-]{8,}/gi,
+];
+const SECRET_CORE = String.raw`passw(?:or)?d|passwd|pwd|secret|token|credential|senha|segredo|credencia[li]|(?:api|access|private|auth)[-_]?key`;
+const SECRET_NAME = String.raw`\w*(?:${SECRET_CORE})\w*`;
+/** Literal atribuído a um nome de segredo, em qualquer tipo de achado. */
+const ASSIGNED = new RegExp(String.raw`(\b${SECRET_NAME}["']?\s*(?::\s*\w+\s*)?[=:]\s*)(["'\`])(?:(?!\2).){4,}\2`, 'gi');
+/** `NOME=valor` ou `nome: valor` sem aspas: [1] nome, [2] separador, [3] valor. */
+const BARE = new RegExp(String.raw`\b(${SECRET_NAME})["']?\s*(:=|[=:])\s*(?![=>:])([^\s'"\`,;(){}]{4,})`, 'gi');
+const GENERIC = new Set([
+  'secret', 'password', 'passwd', 'token', 'production', 'development', 'default', 'admin', 'test', 'true', 'false', 'null', 'bearer', 'basic',
+  'string', 'number', 'boolean', 'unknown', 'undefined', 'bytes', 'buffer', 'object', 'optional',
+]);
+/** De onde o valor vem ou em que arquivo está, e não o valor. */
+const isReference = (v) =>
+  /^(\$[{(]|(process|os|env|system|config|settings|this|self|secrets|vars)\.|import\.meta\b)/i.test(v) ||
+  /^\$([A-Z][A-Z0-9_]*|\w*_\w*)$/.test(v) ||
+  /^(?:[\w@.-]+\/)+[\w.-]+\.[a-z]{1,5}(?::\d+){0,2}$/i.test(v) ||
+  /^https?:\/\/[^\s@=]+$/i.test(v);
+const MEMBER = new RegExp(`^(req(uest)?|res(ponse)?|ctx|context|headers?|query|body|params|cookies|session|props|options|${SECRET_NAME})$`, 'i');
+/** Sem aspas, `req.headers.x2` e `oauth2.accessToken` também são de onde o valor vem. */
+const isMember = (v) => /^[a-z_$][\w$]*(\.[a-z_$][\w$]*)+$/i.test(v) && v.split('.').some((p) => MEMBER.test(p));
+/** O nome do campo, e não o valor: `getenv('password')`, `header("X-API-Key")`. */
+const isFieldName = (v) => /^(authorization|(x|db|client|access|refresh|auth|user|jwt)?[-_ ]?(passw(or)?d|passwd|secret|token|api[-_ ]?key|private[-_ ]?key|credentials?))$/i.test(v);
+const isConstantName = (v) => /^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$/.test(v);
+/** Escritos depois da detecção. Citam nomes, não fontes de valor: extrair daqui mudaria título e identidade. */
+const DISPOSITION = new Set([
+  'refuted_by', 'accept', 'progress', 'in_progress', 'owner', 'review', 'resolved_test', 'resolved_note', 'label_audit',
+  'disposition_evidence', 'log', 'note', 'notes', 'merged_from', 'test_red_green',
+]);
+/** Nome de teste precisa continuar executável: nele só saem tokens conhecidos e valores já vistos no achado. */
+const TEST_NAME = new Set(['resolved_test', 'name']);
+const STRUCTURAL = new Set([
+  'path', 'file', 'id', 'temp_id', 'candidate_id', 'candidate_hash', 'symbol', 'component', 'category', 'classic_pattern', 'lens', 'domain', 'agent',
+  'severity', 'confidence', 'status', 'verification', 'verdict', 'cwe', 'owasp', 'package', 'advisory', 'cve', 'ecosystem',
+  'current_version', 'latest_stable', 'bump', 'run_id', 'source_hash', 'finding_hash', '_src',
+]);
+const isSecretFinding = (f) =>
+  /secret|credential|passw(or)?d|(api|access|private)[-_ ]?key|(hard-?coded|exposed|leaked|committed)[-_ ]?(token|key)/i.test(String(f.category || '')) ||
+  /CWE-(798|259|321|312|522|532|540)\b/i.test(String(f.cwe || ''));
+
+/** Literal entre aspas depois de operador, parêntese ou vírgula: [1] operador, [3] valor. As aspas podem vir escapadas. */
+const LITERAL = /(={1,3}|:=|=>|:|\|\||\?\?|[(,]|\bBY\b)\s*\\?(["'`])((?:(?!\\?\2)[^\n]){4,400})\\?\2(?!\s*:)/gi;
+const NAMED = new RegExp(String.raw`\b(?:\w*(?:${SECRET_CORE}|passphrase)\w*|\w*(?:pass|key))\b`, 'i');
+/** O nome de segredo está antes, no mesmo comando? */
+const namedBefore = (text, at) => NAMED.test(text.slice(Math.max(0, at - 80), at).split(/[;\n]/).pop());
+/** Literais que parecem o valor; `named`: há nome de segredo antes deles. */
+function literalsIn(text) {
+  const out = [];
+  for (const m of text.matchAll(LITERAL)) {
+    const [all, op, quote, value] = m;
+    const named = namedBefore(text, m.index);
+    const call = op === '(' || op === ',';
+    if (value.includes('‹') || GENERIC.has(value.toLowerCase()) || isReference(value) || isFieldName(value)) continue;
+    if (isConstantName(value) && (call || !named)) continue;
+    if (quote === '`' && !named) continue;
+    if (call && (/\s/.test(value) || (value.length < 8 && !/\d/.test(value)))) continue;
+    const start = m.index + all.lastIndexOf(value);
+    out.push({ value, named, start, end: start + value.length });
+  }
+  return out;
+}
+
+const quotedIn = (text) => [...text.matchAll(/(['"`])((?:(?!\1).){4,})\1(?!\s*:)/g)].map((m) => m[2]);
+
+/**
+ * Valores prováveis de um achado de segredo, que são trocados onde quer que se repitam: no snippet, qualquer literal
+ * ou lado direito; na prosa, o que foi atribuído a um nome de segredo, chamado de "valor" ou tem dígito dentro de
+ * uma chamada. Na dúvida, o valor não entra aqui: `redactInPlace` o omite só onde ele aparece.
+ */
+export function secretValues(f) {
+  if (!isSecretFinding(f)) return [];
+  const found = new Set();
+  const add = (v, assigned = false) => {
+    for (const x of [v, v.replace(/[.!?]+$/, '')])
+      if (x.length >= 4 && !x.includes('‹') && !GENERIC.has(x.toLowerCase()) && !isReference(x) && (assigned || !isConstantName(x))) found.add(x);
+  };
+  const isCall = (v, m) => v[m.index + m[0].length] === '(';
+  const visit = (v, key) => {
+    if (STRUCTURAL.has(key) || DISPOSITION.has(key)) return;
+    if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) visit(x, Array.isArray(v) ? key : k);
+    if (typeof v !== 'string') return;
+    const snippet = key === 'snippet';
+    for (const m of v.matchAll(ASSIGNED)) add(m[0].slice(m[1].length + 1, -1), true);
+    for (const x of literalsIn(v)) if (x.named && (x.value.length >= 8 || /\d/.test(x.value))) add(x.value, true);
+    for (const m of v.matchAll(BARE))
+      if (!isCall(v, m) && !isMember(m[3]) && (m[2] !== ':' || snippet || /\d/.test(m[3]))) add(m[3], m[2] !== ':');
+    for (const m of v.matchAll(/\b(?:valor|value)\s+(['"`])((?:(?!\1).){4,})\1/gi)) add(m[2]);
+    for (const m of v.matchAll(/[(,]\s*(['"`])((?:(?!\1).){8,})\1(?!\s*:)/g)) if (/\d/.test(m[2])) add(m[2]);
+    if (!snippet) return;
+    for (const x of quotedIn(v)) add(x);
+    for (const m of v.matchAll(/[=:]\s*([^\s'"`,;(){}]{4,})/g)) if (!isCall(v, m) && !isMember(m[1])) add(m[1]);
+    for (const w of v.split(/[\s'"`=:,;(){}[\]@/]+/)) if (w.length >= 8 && /\d/.test(w)) {
+      add(w);
+      if (/^-\w/.test(w)) add(w.slice(2)); // mysql -pVALOR
+    }
+  };
+  visit(f, '');
+  return [...found].sort((a, b) => b.length - a.length);
+}
+
+/** Troca os valores. A marca de um caractere impede trocar o próprio aviso; palavra curta só de letras não é trocada no meio de outra. */
+const MARK = '\uE000';
+function replaceValues(text, values) {
+  let out = text.replaceAll(REDACTED, MARK);
+  for (const v of values)
+    out = /^\p{L}{1,7}$/u.test(v) ? out.replace(new RegExp(`(?<![\\p{L}\\p{N}_])${v}(?![\\p{L}\\p{N}_])`, 'gu'), MARK) : out.replaceAll(v, MARK);
+  return out.replaceAll(MARK, REDACTED);
+}
+
+/** `API_KEY=valor` e `password: valor`, sem tocar em tipo, chamada de função nem referência. */
+const redactBare = (text, snippet) => text.replace(BARE, (all, name, sep, value, at) => {
+  if (text[at + all.length] === '(' || value.includes('‹') || GENERIC.has(value.toLowerCase()) || isReference(value) || isMember(value) || /^\d{1,5}$/.test(value)) return all;
+  const env = sep === '=' && name === name.toUpperCase() && !isConstantName(value);
+  const yaml = sep === ':' && snippet && /^[a-z]+$/.test(value);
+  return /\d/.test(value) || env || yaml ? all.slice(0, all.length - value.length) + REDACTED : all;
+});
+
+const FLAG = new RegExp(String.raw`((?<![\w-])--?(?:${SECRET_NAME})\s+|<(?:${SECRET_NAME})>|\b(?:Bearer|Basic)\s+(?!\w*(?:auth|token)))([^\s'"\`<>,;(){}-][^\s'"\`<>,;(){}]{3,})`, 'gi');
+const BARE_WIDE = new RegExp(String.raw`\b(${SECRET_NAME}|\w*(?:pass|passphrase|_key))["']?\s*(:=|[=:])\s*(?![=>:])([^\s'"\`,;(){}]{4,})`, 'gi');
+/**
+ * Achado de segredo: omite, só onde está, tudo que tem forma de valor. Prefere omitir demais; por não propagar, o
+ * resto do texto, o título e a identidade não mudam.
+ */
+function redactInPlace(text, log) {
+  let out = text;
+  for (const x of literalsIn(text).reverse()) if (!log || x.named) out = out.slice(0, x.start) + REDACTED + out.slice(x.end);
+  out = out.replace(FLAG, (all, before, value) => (isReference(value) || (/^(Bearer|Basic)/i.test(before) && value.length < 8) || value.includes('‹') ? all : before + REDACTED));
+  return out.replace(BARE_WIDE, (all, name, sep, raw, at) => {
+    const value = raw.replace(/[.!?]+$/, '');
+    const after = out[at + all.length];
+    if (after === '(' || value.length < 4 || value.includes('‹') || GENERIC.has(value.toLowerCase()) || isReference(value) || isMember(value) || /^\d{1,5}$/.test(value)) return all;
+    if (sep === ':' && !/\d/.test(value)) {
+      const ends = after === undefined || after === '\n' || after === '`';
+      if (isConstantName(value) || /[^\x00-\x7F]/.test(value) || (value.length < 8 && !ends)) return all; // prosa: "senha: rotação"
+    } else if (isConstantName(value) && !/\d/.test(value)) return all;
+    return all.slice(0, all.length - raw.length) + REDACTED + raw.slice(value.length);
+  });
+}
+
+/** Do snippet de um segredo fica só o identificador; na dúvida, nada. */
+function secretSnippet(snippet) {
+  const name = snippet.match(/^\s*((?:(?:export|const|let|var|final|static|private|public|protected|readonly|val)\s+)*[\w.$-]+)\s*(?:[=:]\s*[^=\s]|‹)/)?.[1];
+  return name ? `${name} ${REDACTED}` : REDACTED;
+}
+
+/**
+ * Tira valores de segredo do achado. Em qualquer achado, tokens de formato conhecido e literais atribuídos a
+ * nome de segredo; no snippet de achado de segurança, também atribuição sem aspas; em achado de segredo, também os
+ * valores que ele mostra, onde quer que se repitam. `known`: valores vistos em achados fundidos neste.
+ * É a segunda barreira; a primeira é o agente não escrever o valor.
+ */
+export function redactSecrets(f, known = []) {
+  const secret = isSecretFinding(f);
+  const security = normalizeLens(f) === 'security';
+  const values = [...new Set([...secretValues(f), ...known])].sort((a, b) => b.length - a.length);
+  const clean = (v, key) => {
+    if (STRUCTURAL.has(key)) return v;
+    if (Array.isArray(v)) return v.map((x) => clean(x, key));
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x, k)]));
+    if (typeof v !== 'string') return v;
+    let out = values.length ? replaceValues(v, values) : v;
+    for (const re of TOKENS) out = out.replace(re, REDACTED);
+    out = out.replace(ASSIGNED, `$1$2${REDACTED}$2`);
+    if (TEST_NAME.has(key)) return out;
+    if (secret) return redactInPlace(redactBare(out, key === 'snippet'), key === 'log');
+    return security && key === 'snippet' ? redactBare(out, true) : out;
+  };
+  const out = clean(f, '');
+  if (secret && typeof out.snippet === 'string' && out.snippet) out.snippet = secretSnippet(out.snippet);
+  return out;
+}
+
+/** Texto livre digitado por quem conduz a auditoria. */
+export const redactText = (text) => redactSecrets({ category: 'secret', log: text }).log;
 
 export function prioOf(f) {
   const sev = normalizeSeverity(f.severity);
@@ -351,7 +564,7 @@ export function auditLabel(f, { fix = false } = {}) {
 
 /** Normaliza um achado cru de agente para o schema canônico (in-place-safe). */
 export function normalizeFinding(raw) {
-  const f = { ...raw };
+  const f = redactSecrets(raw);
   f.agent = normalizeAgent(f.agent);
   f.lens = normalizeLens(f);
   f.domain = f.domain || f.lens;

@@ -58,6 +58,8 @@ const stack =
   loadJson(cliArg('stack')) || loadJson(path.join(baseDir, 'stack.json')) || deps?.stack || null;
 const coverage =
   loadJson(cliArg('coverage')) || loadJson(path.join(baseDir, 'sec-deep', 'coverage.json'));
+// O HTML circula: leva os contadores, não os candidatos nem os votos.
+const publicCoverage = coverage && Object.fromEntries(Object.entries(coverage).filter(([, v]) => v === null || typeof v !== 'object'));
 
 for (const f of findings) {
   f.status = normalizeStatus(f.status);
@@ -243,7 +245,7 @@ var FINDINGS = ${j(findings)};
 var META = ${j(meta)};
 var DEPS = ${j(deps)};
 var STACK = ${j(stack)};
-var COVERAGE = ${j(coverage)};
+var COVERAGE = ${j(publicCoverage)};
 var AGENTS = ${j(AGENTS)};
 var LENSES = ${j(LENSES)};
 var LENS_LABEL = ${j(LENS_LABEL)};
@@ -410,6 +412,8 @@ function cardBody(f) {
   out += '<div class="box"><h4>Problema</h4>' + esc(f.evidence || f.description || '—') + '</div>';
   if (f.exploit_scenario) out += '<div class="box"><h4>Cenário de exploração</h4>' + esc(f.exploit_scenario) + '</div>';
   if (f.failure_scenario) out += '<div class="box"><h4>Cenário de falha</h4>' + esc(f.failure_scenario) + '</div>';
+  if (Array.isArray(f.merged_from) && f.merged_from.length) out += '<div class="box"><h4>Fundidos neste achado</h4><ul>' + f.merged_from.map(function(m){ return '<li>' + esc(m.title) + ' (' + esc(m.agent) + ', ' + esc(m.severity) + ')</li>'; }).join('') + '</ul></div>';
+  if (f.detector_missing) out += '<div class="box"><h4>Não reapareceu na última rodada</h4>Confira no código: pode ter sido corrigido ou descrito com outro título.</div>';
   if (f.snippet) out += '<div class="box"><h4>Linha do sink</h4><div class="mono">' + esc(f.snippet) + '</div></div>';
   out += '<div class="grid2">' +
     '<div class="box"><h4>Impacto</h4>' + esc(f.impact || '—') + '</div>' +

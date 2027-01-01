@@ -678,6 +678,7 @@ function renderFindings() {
   </div>
   <div class="path">\${esc(f.path||'')}\${f.line != null ? ':'+esc(f.line) : ''}</div>
   <div class="evidence">\${esc(f.evidence||f.description||'')}</div>
+  \${Array.isArray(f.merged_from) && f.merged_from.length ? '<div class="box" style="margin-top:.5rem"><h4>Fundidos neste achado / Merged here</h4>'+f.merged_from.map(m=>esc(m.title)+' ('+esc(m.agent)+', '+esc(m.severity)+')').join('<br>')+'</div>' : ''}
   \${f.exploit_scenario ? '<div class="box" style="margin-top:.5rem"><h4>Exploit scenario</h4>'+esc(f.exploit_scenario)+'</div>' : ''}
   \${f.failure_scenario ? '<div class="box" style="margin-top:.5rem"><h4>Failure scenario</h4>'+esc(f.failure_scenario)+'</div>' : ''}
   <div class="grid2">

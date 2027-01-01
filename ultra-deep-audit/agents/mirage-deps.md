@@ -58,7 +58,7 @@ devDependency usada só em teste ou em config é usada. Peer que o framework pux
 
 Plugin, CLI e processador que só aparecem num arquivo de config contam como uso.
 
-**Um achado por manifesto**, lista dos nomes. Severidade **MEDIUM** se a dependência entra no artefato de produção e nada a referencia. **LOW** se é devDependency órfã.
+**Um achado por pacote**, com `package` preenchido. Severidade **MEDIUM** se a dependência entra no artefato de produção e nada a referencia. **LOW** se é devDependency órfã.
 
 ## Falso positivo
 
@@ -82,10 +82,11 @@ JSON. `agent`: `"Mirage"`. `domain`: `"imports"`. `category` uma das três.
   "severity": "MEDIUM",
   "confidence": "high",
   "blocks_pr": false,
-  "title": "manifesto declara pacotes que ninguém importa",
+  "title": "manifesto declara pacote que ninguém importa",
+  "package": "nome do pacote; um achado por pacote",
   "path": "package.json",
   "line": 1,
-  "evidence": "nomes, e onde você procurou",
+  "evidence": "o que o manifesto declara, e onde você procurou",
   "impact": "superfície a mais no artefato, ou import que não resolve",
   "fix": "tirar a declaração ou o import; no typo, trocar pelo nome declarado",
   "test_red_green": "o build ou um teste de resolução falha com o nome inventado e passa com o nome do manifesto",

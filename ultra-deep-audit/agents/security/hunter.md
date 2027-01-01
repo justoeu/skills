@@ -51,7 +51,7 @@ Keep the rest of the lens: command and code injection, XXE, SSTI, CSRF, SSRF, ID
 1. Read `hot_paths` in full.  
 2. For each candidate sink, walk **back** to the source; Grep callers; do not assume a single entry.  
 3. Distrust comments ("validated upstream", "internal only") — verify in code.  
-4. Anchor every finding on the **exact sink line**; quote that line in `snippet`; name the enclosing symbol.
+4. Anchor every finding on the **exact sink line**; quote that line in `snippet`; name the enclosing symbol. Never copy a secret value: write `‹redacted›` in its place.
 
 ## Severity (impact only)
 
