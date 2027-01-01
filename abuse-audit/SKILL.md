@@ -2,7 +2,7 @@
 name: abuse-audit
 description: "Encontra superfície de abuso: rota que aceita trabalho sem teto, escrita pública sem cota, chave de rate limit que o cliente controla, fan-out e leitura sem limite, limitador que vaza memória. Use quando o pedido for sobre rate limiting, DoS, exaustão de recursos, força bruta, 429, ou 'esta rota está protegida?'."
 metadata:
-  version: 1.0.1
+  version: 1.1.0
 ---
 
 # /abuse-audit
@@ -145,6 +145,20 @@ grep -rniE 'select .* from' --include='*.go' | grep -vi 'limit' | grep -v _test.
 **Por que conta como abuso:** sem timeout, N conexões lentas seguram N slots para sempre. O atacante não precisa de volume, precisa de paciência — e é o vetor barato contra um pool pequeno.
 
 ---
+
+## Anti-padrões
+
+1. Desvio de checklist apresentado como achado — a lente gera suspeita; achado são as três colunas da barra de evidência, com o caminho de uma linha.
+2. Conselho de defense-in-depth sem violação alcançável — ausência da camada B com a camada A bloqueando é nota de hardening, não achado ("adicione rate limit em tudo" já está na lista do que esta skill não reporta).
+3. Testar ambiente vivo/compartilhado quando evidência local limitada basta — o custo se demonstra com contagem no código, medição local ou carga sintética controlada, não batendo no deploy real.
+4. Adivinhar comportamento de proxy, browser, identity provider ou deploy não presente no fonte — vira lacuna declarada na cobertura, com o fato exato faltante, nunca premissa do veredito.
+5. Autoridade intencional do mesmo principal ou self-impact tratado como abuso cross-boundary — operador legítimo consumindo a própria cota é custo de produto, não ataque.
+6. Reportar efeito mais forte que o observado — "derruba a instância" quando a medição mostra contenção é inflação; descreva o custo medido.
+7. Resultado só em prosa, que não deduplica nem verifica — sem entrada, guarda ausente e custo por requisição, não é achado.
+
+## Teto de severidade
+
+A severidade nunca excede o impacto demonstrado: likelihood×impact do caminho que você consegue enunciar, não desvio de checklist nem adjetivo. Discriminador ALTO/MÉDIO: o resultado demonstrado derrota COMPLETAMENTE um controle explícito com consequência real (derrubar o serviço, exaurir o pool, encher o disco, trancar usuário legítimo), ou apenas enfraquece? Se você não consegue declarar o dano concreto — quem para de trabalhar, o que enche, quanto custa — a severidade é menor do que parece.
 
 ## Procedimento
 
