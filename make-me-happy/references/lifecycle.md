@@ -28,9 +28,9 @@ Resultado de task:
 
 ```json
 {"id":"T-001","expected_version":0,"patch":{"status":"DONE","tests_added":1,"red_green":true,
- "red":{"command":"npm test -- task","output_excerpt":"expected 2, got 1"},
- "green":{"command":"npm test -- task","output_excerpt":"1 passed"},
- "commits":[{"sha":"..."}]}}
+ "red":{"ok":false,"command":"npm test -- task","output_excerpt":"expected 2, got 1"},
+ "green":{"ok":true,"command":"npm test -- task","output_excerpt":"1 passed"},
+ "commits":[{"sha":"..."}],"authors":[{"agent":"Bigorna-1","llm":"Claude Opus"}]}}
 ```
 
 Cada aplicação incrementa version. Resultado antigo é rejeitado, nunca sobrescreve a
@@ -81,7 +81,8 @@ commite e refaça uma vez:
 4. Em `project-gates.json`, cada gate diz se foi reexecutado (comando e resultado) ou se vem
    do gate completo (HEAD, resultado e por que a leva não o invalida). O carimbo atesta esse
    registro, nunca uma execução que não houve. Reconfira `tracking.json`.
-5. Carimbe cada arquivo só depois do passo que o refez, com o snapshot novo. O que não foi
+5. Se a revisão final já tinha ocorrido, peça nova rodada ao mesmo revisor, por último.
+6. Carimbe cada arquivo só depois do passo que o refez, com o snapshot novo. O que não foi
    refeito fica velho e segura o close, como deve.
 
 ## Worktrees
@@ -102,7 +103,9 @@ commite e refaça uma vez:
 `tests.json`, coverage, immutability, reviews, hooks e UI-scope precisam de evidência
 atual. UI=false ou off registrado dispensa a jornada, não a apuração do escopo.
 project-gates e tracking têm sua própria etapa de conclusão; OPEN impede fechamento
-final. Pode entregar relatório parcial honesto quando uma dependência externa impede
+final. A [revisão final](final-review.md) vem depois deles e também precisa de evidência atual. Run
+aberta antes da 1.15 passa a exigi-la; pack já selado continua válido sem ela.
+Pode entregar relatório parcial honesto quando uma dependência externa impede
 concluir, preservando a run para retomada.
 
 Após gerar o HTML final, versione o pack na branch da run, selecionando apenas seus

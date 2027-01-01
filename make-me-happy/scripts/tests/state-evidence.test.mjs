@@ -6,7 +6,8 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { initRun, updateTask, stampFile, closeRun } from '../run-meta.mjs';
-import { captureEvidence, readJson, writeJson, validSeal } from '../state-io.mjs';
+import { attachEvidence, captureEvidence, readJson, writeJson, validSeal } from '../state-io.mjs';
+import { scopeId } from '../final-review.mjs';
 import { scorePack } from '../score.mjs';
 import { inferNextStep } from '../resume.mjs';
 import { HOOK_IDS } from '../hooks.mjs';
@@ -39,8 +40,9 @@ function setup(t) {
         status: 'DONE',
         tests_added: 1,
         red_green: true,
-        red: { command: 'node --test product.test.mjs', output_excerpt: 'expected 6 got 3' },
-        green: { command: 'node --test product.test.mjs', output_excerpt: 'pass' },
+        red: { ok: false, command: 'node --test product.test.mjs', output_excerpt: 'expected 6 got 3' },
+        green: { ok: true, command: 'node --test product.test.mjs', output_excerpt: 'pass' },
+        authors: [{ agent: 'Bigorna-1', llm: 'Claude' }],
       },
     ],
   });
@@ -57,6 +59,8 @@ function verifyAll(root, dir) {
       cmd: 'node --test product.test.mjs',
       ok: result.status === 0,
       failed: 0,
+      passed: 1,
+      total: 1,
       log: result.stdout,
     },
     'coverage.json': { pct: 100, floor: 90, tool: 'fixture', scope: 'double' },
@@ -71,8 +75,19 @@ function verifyAll(root, dir) {
   };
   for (const axis of ['standards', 'spec', 'correctness'])
     artifacts[`reviews/${axis}.json`] = { axis, verdict: 'APPROVE', findings: [] };
+  artifacts['reviews/final.json'] = {
+    axis: 'final', verdict: 'APPROVE', reviewer: { agent: 'Juiz', llm: 'GPT' }, findings: [], files_reviewed: ['product.mjs'],
+  };
+  const scope = attachEvidence(dir, { files: ['product.mjs'], skippable: [], omitted: [] }, snap);
+  writeJson(path.join(dir, 'reviews/final-scope.json'), scope);
+  artifacts['reviews/final.json'].scope_id = scopeId(scope);
+  writeJson(path.join(dir, 'run-meta.json'), { ...readJson(path.join(dir, 'run-meta.json')), final_reviewer: { host: 'Claude', llm: 'GPT' } });
   for (const hook of HOOK_IDS) artifacts[`hooks/${hook}.json`] = { hook, verdict: 'APPROVE', findings: [] };
   for (const [file, doc] of Object.entries(artifacts)) {
+    if (file === 'reviews/final.json') {
+      writeJson(path.join(dir, file), attachEvidence(dir, doc, snap));
+      continue;
+    }
     writeJson(path.join(dir, file), doc);
     stampFile(dir, file, snap);
   }

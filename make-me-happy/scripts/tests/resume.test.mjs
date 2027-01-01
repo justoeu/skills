@@ -138,7 +138,7 @@ test('an invalid dependency graph routes completed tasks back to planner', () =>
   write(dir, 'spec.md', '# Confirmed specification');
   write(dir, 'run-meta.json', { run_id: 'plan-validation', repo_root: dir, spec: 'spec.md', spec_status: 'confirmed' });
   write(dir, 'TASKS.json', { tasks: [{ id: 'T-001', status: 'DONE', tests_added: 1, red_green: true, depends_on: ['T-001'],
-    red: { command: 'test', output_excerpt: 'failed' }, green: { command: 'test', output_excerpt: 'passed' } }] });
+    red: { ok: false, command: 'test', output_excerpt: 'failed' }, green: { ok: true, command: 'test', output_excerpt: 'passed' } }] });
   write(dir, 'hooks/arch-map.json', { source: 'manual' });
   write(dir, 'worktrees.json', { skipped: true, reason: 'fixture without Git' });
   write(dir, 'immutability.json', { green: true, suite: ['ExistingContract'] });

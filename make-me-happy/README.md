@@ -1,6 +1,6 @@
 # make-me-happy
 
-**Version 1.14.0** · Alias: `/mmh`
+**Version 1.15.0** · Alias: `/mmh`
 
 [English](#english) · [Português](#português) · [Español](#español)
 
@@ -50,6 +50,11 @@ and the [state/evidence protocol](references/lifecycle.md) for the artifacts.
 - **Independent reviews** (spec, standards, correctness) **and hooks** (arch-alignment,
   reinvention, security, performance, overengineering, deps-freshness, UI), runtime UI
   acceptance when applicable, project gates and canonical tracking files.
+- **[Independent final review](references/final-review.md):** once the implementation claims to be done,
+  a **different LLM** does a complete code review of the PR (or of the diff, without a PR). If none is
+  available or authorized, a different agent from the one that implemented does it, with the reason on
+  record. `close` refuses a reviewer who wrote code, unread files, open findings or a stale review.
+  Setup asks who reviews and says which provider receives the code (`--revisor LLM|agente`).
 - **Results are bound to the reviewed code**: changing code, contracts, plan or the
   architecture map invalidates the affected evidence; HTML is recalculated and the
   closure is sealed. A numeric score alone never authorizes closing.
@@ -119,6 +124,11 @@ e o [protocolo de estado/evidência](references/lifecycle.md) para os artefatos.
   reinvention, security, performance, overengineering, deps-freshness, UI), aceitação
   de UI em runtime quando aplicável, gates do projeto e arquivos canônicos de
   acompanhamento.
+- **[Revisão final independente](references/final-review.md):** quando a implementação se declara pronta,
+  **outro LLM** faz um code review completo do PR (ou do diff, sem PR). Sem outro LLM disponível ou
+  autorizado, faz um agente diferente de quem implementou, com o motivo registrado. O `close` recusa
+  revisor que escreveu código, arquivo não lido, achado aberto ou revisão desatualizada. O setup
+  pergunta quem revisa e diz qual provedor recebe o código (`--revisor LLM|agente`).
 - **Resultados vinculados ao código revisado**: mudar código, contrato, plano ou mapa
   de arquitetura invalida as evidências afetadas; o HTML é recalculado e o fechamento
   é selado. Score numérico sozinho nunca autoriza fechar.
@@ -187,6 +197,11 @@ y el [protocolo de estado/evidencia](references/lifecycle.md) para los artefacto
   reinvention, security, performance, overengineering, deps-freshness, UI),
   aceptación de UI en runtime cuando aplica, gates del proyecto y archivos canónicos
   de seguimiento.
+- **[Revisión final independiente](references/final-review.md):** cuando la implementación se declara lista,
+  **otro LLM** hace un code review completo del PR (o del diff, sin PR). Si no hay otro LLM disponible o
+  autorizado, lo hace un agente distinto del que implementó, con el motivo registrado. `close` rechaza
+  un revisor que escribió código, archivos sin leer, hallazgos abiertos o una revisión desactualizada.
+  El setup pregunta quién revisa e indica qué proveedor recibe el código (`--revisor LLM|agente`).
 - **Resultados vinculados al código revisado**: cambiar código, contratos, plan o
   mapa de arquitectura invalida las evidencias afectadas; el HTML se recalcula y el
   cierre se sella. Un score numérico por sí solo nunca autoriza cerrar.

@@ -30,11 +30,12 @@ const HOOK_DESC = {
   'ui-acceptance': 'Runtime: app sobe, login, jornadas dirigidas (driver headless/MCP), console, rede, contrato e padrão visual.',
 };
 
-const AXIS_LABEL = { standards: 'Standards', spec: 'Spec', correctness: 'Correctness' };
+const AXIS_LABEL = { standards: 'Standards', spec: 'Spec', correctness: 'Correctness', final: 'Revisão final independente' };
 const AXIS_DESC = {
   standards: 'Padrões documentados do repo + catálogo de smells (Fowler).',
   spec: 'Aderência ao SDD: faltou algo, sobrou algo, algo está errado.',
   correctness: 'Implementação, evidência adequada ao modo de validação, imutabilidade e piso de cobertura.',
+  final: 'Code review completo do resultado por outro LLM ou por agente que não implementou, depois dos gates.',
 };
 
 const GATE_INFO = {
@@ -276,7 +277,7 @@ function openItems(p) {
   else if (!p.coverage.ok) items.push({ t: 'bad', text: `Cobertura ${fmtPct(p.coverage.pct)} abaixo do piso ${p.coverage.floor}%.` });
   const notDone = p.tasks.filter((t) => t.status !== 'DONE');
   if (notDone.length) items.push({ t: 'warn', text: `${notDone.length} task(s) não DONE: ${notDone.slice(0, 5).map((t) => t.id).join(', ')}${notDone.length > 5 ? '…' : ''}` });
-  for (const a of AXES) {
+  for (const a of [...AXES, 'final']) {
     const r = p.reviews[a];
     const open = r.findings.filter((f) => f.status === 'open' && ['critical', 'high', 'medium'].includes(f.severity));
     if (open.length) items.push({ t: 'bad', text: `${AXIS_LABEL[a]}: ${open.length} achado(s) aberto(s) ≥ medium — ${open[0].title}` });
@@ -620,7 +621,7 @@ function findingItem(f) {
 }
 
 function review(p) {
-  const cols = AXES.map((a) => {
+  const card = (a) => {
     const r = p.reviews[a];
     const counts = ['critical', 'high', 'medium', 'low', 'info'].map((s) => [s, r.findings.filter((f) => f.severity === s).length]).filter(([, n]) => n);
     const body = !r.present
@@ -632,13 +633,24 @@ function review(p) {
     return `<article class="card axis ${tone(r.verdict || 'PENDING')}">
       <header class="axis-head"><h2>${esc(AXIS_LABEL[a])}</h2>${chip(r.verdict || 'sem voto')}${r.round ? chip(`rodada ${r.round}`, 'neutral') : ''}</header>
       <p class="muted small">${esc(AXIS_DESC[a])}</p>
+      ${a === 'final' ? finalReviewer(p) : ''}
       ${counts.length ? `<div class="sevbar">${counts.map(([s, n]) => `<span class="chip ${s === 'critical' || s === 'high' ? 'bad' : s === 'medium' ? 'warn' : 'neutral'}">${n} ${esc(s)}</span>`).join(' ')}</div>` : ''}
       ${body}
     </article>`;
-  });
+  };
   const legacy = AXES.some((a) => p.reviews[a].present && !p.reviews[a].structured);
   return `${legacy ? '<p class="muted note">Pack antigo: os revisores gravaram só markdown, então severidade/arquivo/status por achado não existem como dado. O review completo está expandido em cada eixo.</p>' : ''}
-    <div class="axes">${cols.join('')}</div>`;
+    <div class="axes">${AXES.map(card).join('')}</div>
+    ${p.reviews.final.present || p.score?.final_review ? card('final') : ''}`;
+}
+
+// Quem revisou por último e se é de fato independente de quem escreveu (apurado pelo gate).
+function finalReviewer(p) {
+  const r = p.reviews.final;
+  if (!r.reviewer) return '';
+  const mode = { 'other-llm': 'outro LLM', 'other-agent': 'outro agente, mesmo LLM' }[p.score?.final_review?.mode];
+  return `<p class="small"><strong>${esc(r.reviewer.agent)}</strong> · ${esc(r.reviewer.llm)} ${mode ? chip(mode, 'neutral') : ''} · ${r.files_reviewed} arquivo(s) lido(s)${r.files_skipped.length ? `, ${r.files_skipped.length} dispensado(s) com motivo` : ''}</p>
+    ${r.fallback_reason ? `<p class="small muted">Por que não outro LLM: ${inline(r.fallback_reason)}</p>` : ''}`;
 }
 
 function hookFindingItem(f) {

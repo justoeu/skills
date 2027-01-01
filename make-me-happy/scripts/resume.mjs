@@ -57,7 +57,7 @@ export function inferNextStep(dir, leftover) {
   if (st !== 'APPROVE' || !specOk || cor !== 'APPROVE') return 'review';
   const score=scorePack(dir);
   if (score.closable) return 'close';
-  const priority=['setup','explore','planner','immutability','ui-acceptance','review','clean','score','project-gates'];
+  const priority=['setup','explore','planner','immutability','ui-acceptance','review','clean','score','project-gates','final-review'];
   return priority.find(step=>score.blockers.some(b=>b.step===step)) || 'score';
 }
 
@@ -113,6 +113,7 @@ export function resumeState(root, prefix = 'mmh') {
     spec: candidate?.meta?.spec || null,
     worktree_n: candidate?.meta?.worktree_n || null,
     ui_drive:candidate?.meta?.ui_drive || null,
+    final_reviewer: candidate?.meta?.final_reviewer || null,
     slack: candidate ? slackState(candidate.dir) : null,
     historical_pack: latestClosed ? {
       dir: latestClosed.dir,

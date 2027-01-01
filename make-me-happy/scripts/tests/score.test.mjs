@@ -17,7 +17,7 @@ function pack(overrides = {}) {
       { id: 'T-002', title: 'b', status: 'DONE', tests_added: 1, red_green: true, immutability: true, worktree: 2 },
     ],
   };
-  for (const t of tasks.tasks) { t.red={command:'test',output_excerpt:'failed before'}; t.green={command:'test',output_excerpt:'passed after'}; }
+  for (const t of tasks.tasks) { t.red={ok:false,command:'test',output_excerpt:'failed before'}; t.green={ok:true,command:'test',output_excerpt:'passed after'}; }
   fs.writeFileSync(path.join(dir, 'TASKS.json'), JSON.stringify(tasks));
   fs.writeFileSync(path.join(dir, 'immutability.json'), JSON.stringify({ green: true, suite: ['A#b'] }));
   fs.writeFileSync(path.join(dir, 'worktrees.json'), JSON.stringify({

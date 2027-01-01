@@ -147,12 +147,13 @@ export function digest(value) {
     .update(JSON.stringify(canonical(value)))
     .digest('hex');
 }
-const excluded = (file) =>
+export const isExcluded = (file) =>
   /(^|\/)(\.git|\.worktrees|node_modules|\.venv|venv)(\/|$)/.test(file) ||
   file === 'docs/impl/make-me-happy' ||
   file.startsWith('docs/impl/make-me-happy/');
 
-export function sourceRevision(root, outDir) {
+/** Arquivos do produto (rastreados e não ignorados), sem pack, worktrees nem dependências. */
+export function productFiles(root, outDir) {
   if (!root || !fs.existsSync(root))
     throw new Error('repository root is unavailable; set run-meta.repo_root');
   root = path.resolve(root);
@@ -167,21 +168,28 @@ export function sourceRevision(root, outDir) {
     const walk = (rel = '') => {
       for (const e of fs.readdirSync(path.join(root, rel), { withFileTypes: true })) {
         const p = rel ? `${rel}/${e.name}` : e.name;
-        if (excluded(p) || (outDir && path.resolve(root, p) === path.resolve(outDir))) continue;
+        if (isExcluded(p) || (outDir && path.resolve(root, p) === path.resolve(outDir))) continue;
         if (e.isDirectory()) walk(p);
         else files.push(p);
       }
     };
     walk();
   }
-  const hash = createHash('sha256');
-  for (const file of [...new Set(files)].sort()) {
+  return [...new Set(files)].sort().filter((file) => {
     const full = path.resolve(root, file);
-    if (
-      excluded(file) ||
+    return !(
+      isExcluded(file) ||
       (outDir && (full === path.resolve(outDir) || full.startsWith(path.resolve(outDir) + path.sep)))
-    )
-      continue;
+    );
+  });
+}
+
+export function sourceRevision(root, outDir) {
+  const files = productFiles(root, outDir);
+  root = path.resolve(root);
+  const hash = createHash('sha256');
+  for (const file of files) {
+    const full = path.resolve(root, file);
     hash.update(file + '\0');
     if (!fs.existsSync(full) && !fs.lstatSync(path.dirname(full), { throwIfNoEntry: false })) {
       hash.update('deleted\0');

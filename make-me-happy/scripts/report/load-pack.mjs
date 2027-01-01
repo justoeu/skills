@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { scorePack, verdictOf, immutabilityTests, taskValidation } from '../score.mjs';
+import { validSeal } from '../state-io.mjs';
 import { STEPS } from '../steps.mjs';
 import { reportWatchStatus } from '../report-watch-state.mjs';
 import { redactValue } from '../redact.mjs';
@@ -65,7 +66,7 @@ export function loadPack(dir, { now = new Date() } = {}) {
   const repoRoot = findRepoRoot(dir);
 
   const results = Array.isArray(tasksDoc) ? loadResults(dir, readJson) : new Map();
-  const tasks = normalizeTasks(tasksDoc, results, warn);
+  const tasks = normalizeTasks(tasksDoc, results, warn, { sealed: !!validSeal(dir) });
   const taskRows = Array.isArray(tasksDoc?.tasks) ? tasksDoc.tasks : [];
   for (const task of tasks) {
     if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(task.id)) continue;
@@ -224,7 +225,7 @@ function normalizeCommits(t) {
   return out;
 }
 
-export function normalizeTasks(doc, results = new Map(), warn = () => {}) {
+export function normalizeTasks(doc, results = new Map(), warn = () => {}, { sealed = false } = {}) {
   const list = Array.isArray(doc) ? doc : Array.isArray(doc?.tasks) ? doc.tasks : [];
   return list.filter(isObj).map((t, idx) => {
     // TASKS.json is the applied state. Pending/stale implementer results must not
@@ -236,7 +237,7 @@ export function normalizeTasks(doc, results = new Map(), warn = () => {}) {
     const id = String(merged.id || `T-${String(idx + 1).padStart(3, '0')}`);
     const status = String(merged.status || 'OPEN').toUpperCase();
     const validation = ['check', 'characterization'].includes(merged.validation) ? merged.validation : 'red-green';
-    const validationOk = Boolean(taskValidation(merged));
+    const validationOk = Boolean(taskValidation(merged, { sealed }));
     if (!TASK_STATUS.has(status)) warn('TASKS.json', `${id}: status "${merged.status}" fora do enum OPEN|IN_PROGRESS|DONE|BLOCKED`);
     const redTest = merged.red_test || (typeof merged.test === 'string' ? merged.test : null) || (isObj(merged.red) ? merged.red.test : null);
     const red = evidence(merged.red, redTest) || (merged.characterization ? { test: redTest, text: merged.characterization } : null);
@@ -556,7 +557,7 @@ function normFinding(f, i) {
 
 function loadReviews(dir, readText, readJson, warn) {
   const out = {};
-  for (const axis of AXES) {
+  for (const axis of [...AXES, 'final']) {
     const md = readText(`reviews/${axis}.md`);
     const doc = readJson(`reviews/${axis}.json`);
     let verdict = null;
@@ -587,6 +588,10 @@ function loadReviews(dir, readText, readJson, warn) {
       findings,
       structured: Boolean(doc),
       md,
+      reviewer: isObj(doc?.reviewer) ? doc.reviewer : null,
+      fallback_reason: doc?.fallback_reason || null,
+      files_reviewed: arr(doc?.files_reviewed).length,
+      files_skipped: arr(doc?.files_skipped).filter(isObj),
     };
     if (md && !doc) warn(`reviews/${axis}.json`, 'ausente; achados só em markdown (sem severidade/arquivo estruturados)');
   }
@@ -723,7 +728,7 @@ function guessVerdict(md) {  const v = verdictOf(md);
 function loadExtraReviews(dir, readText) {
   const rdir = path.join(dir, 'reviews');
   if (!fs.existsSync(rdir)) return [];
-  const axisFiles = new Set(AXES.flatMap((a) => [`${a}.md`, `${a}.json`]));
+  const axisFiles = new Set([...AXES, 'final'].flatMap((a) => [`${a}.md`, `${a}.json`]).concat('final-scope.json'));
   return fs.readdirSync(rdir)
     .filter((f) => /\.(md|json)$/.test(f) && !axisFiles.has(f))
     .sort()
@@ -810,7 +815,7 @@ function loadDiagrams(dir, tasks) {
 
 const STEP_LABEL = {
   explore: 'Etapa Zero', planner: 'Planner', worktrees: 'Worktrees', implement: 'Implementação',
-  immutability: 'Imutabilidade', 'ui-acceptance': 'Aceitação de UI', review: 'Review 3 eixos', score: 'Score', clean: 'Limpeza', 'project-gates': 'Gates do projeto',
+  immutability: 'Imutabilidade', 'ui-acceptance': 'Aceitação de UI', review: 'Review 3 eixos', score: 'Score', clean: 'Limpeza', 'project-gates': 'Gates do projeto', 'final-review': 'Revisão final',
 };
 export { STEP_LABEL };
 
@@ -830,12 +835,13 @@ function buildSteps({ meta, tasks, worktrees, immutability, reviews, score, cove
     score: () => (!score ? 'pending' : score.closable ? 'done' : 'failed'),
     clean: () => (worktrees?.skipped ? 'skipped' : slices.length && slices.every((s) => s.removed) ? 'done' : slices.length ? 'in_progress' : 'pending'),
     'project-gates': () => (projectGates.present ? (projectGates.gates.some((g) => g.status !== 'DONE' && g.status !== 'N/A') ? 'in_progress' : 'done') : projectGates.inferred ? 'done' : 'pending'),
+    'final-review': () => (!reviews.final.present ? (score?.historical ? 'skipped' : 'pending') : reviews.final.verdict === 'APPROVE' ? 'done' : 'failed'),
   };
   const next = String(meta.next_step || '').replace(/^worktrees-add$/, 'worktrees');
   return STEPS.map((id) => {
     const r = isObj(recorded[id]) ? recorded[id] : null;
     const invalid=score?.blockers?.some(b=>b.step===id);
-    const status = invalid ? (id==='project-gates' ? 'in_progress' : 'failed') : r?.status || infer[id]();
+    const status = invalid ? (id==='project-gates' ? 'in_progress' : id==='final-review' && !reviews.final.present ? 'pending' : 'failed') : r?.status || infer[id]();
     return {
       id,
       label: STEP_LABEL[id],
@@ -843,7 +849,7 @@ function buildSteps({ meta, tasks, worktrees, immutability, reviews, score, cove
       inferred: !r,
       started_at: r?.started_at || null,
       finished_at: r?.finished_at || null,
-      note: r?.note || null,
+      note: r?.note || (id === 'final-review' && score?.historical && !reviews.final.present ? 'pack anterior a esta etapa' : null),
       current: next === id && meta.status !== 'closed',
     };
   });
