@@ -1,6 +1,6 @@
 # make-me-happy
 
-**Version 1.15.0** · Alias: `/mmh`
+**Version 1.16.0** · Alias: `/mmh`
 
 [English](#english) · [Português](#português) · [Español](#español)
 
@@ -55,6 +55,9 @@ and the [state/evidence protocol](references/lifecycle.md) for the artifacts.
   available or authorized, a different agent from the one that implemented does it, with the reason on
   record. `close` refuses a reviewer who wrote code, unread files, open findings or a stale review.
   Setup asks who reviews and says which provider receives the code (`--revisor LLM|agente`).
+- **[Green CI after every push](references/ci-watch.md):** a single watcher agent follows the checks of the
+  last commit on GitHub or Forgejo and reports to the Oracle. Red goes back to be fixed; pending, missing or
+  red checks block delivery. Only the user can waive it, and the reason is recorded (`--ci esperar|off`).
 - **Results are bound to the reviewed code**: changing code, contracts, plan or the
   architecture map invalidates the affected evidence; HTML is recalculated and the
   closure is sealed. A numeric score alone never authorizes closing.
@@ -129,6 +132,9 @@ e o [protocolo de estado/evidência](references/lifecycle.md) para os artefatos.
   autorizado, faz um agente diferente de quem implementou, com o motivo registrado. O `close` recusa
   revisor que escreveu código, arquivo não lido, achado aberto ou revisão desatualizada. O setup
   pergunta quem revisa e diz qual provedor recebe o código (`--revisor LLM|agente`).
+- **[CI verde depois de cada push](references/ci-watch.md):** um único agente vigia os checks do último commit
+  no GitHub ou no Forgejo e avisa o Oracle. Vermelho volta para correção; check pendente, ausente ou vermelho
+  impede a entrega. Só o usuário dispensa, com motivo registrado (`--ci esperar|off`).
 - **Resultados vinculados ao código revisado**: mudar código, contrato, plano ou mapa
   de arquitetura invalida as evidências afetadas; o HTML é recalculado e o fechamento
   é selado. Score numérico sozinho nunca autoriza fechar.
@@ -202,6 +208,9 @@ y el [protocolo de estado/evidencia](references/lifecycle.md) para los artefacto
   autorizado, lo hace un agente distinto del que implementó, con el motivo registrado. `close` rechaza
   un revisor que escribió código, archivos sin leer, hallazgos abiertos o una revisión desactualizada.
   El setup pregunta quién revisa e indica qué proveedor recibe el código (`--revisor LLM|agente`).
+- **[CI en verde después de cada push](references/ci-watch.md):** un único agente vigila los checks del último
+  commit en GitHub o Forgejo y avisa al Oracle. Rojo vuelve a corrección; un check pendiente, ausente o rojo
+  impide la entrega. Solo el usuario lo exime, con el motivo registrado (`--ci esperar|off`).
 - **Resultados vinculados al código revisado**: cambiar código, contratos, plan o
   mapa de arquitectura invalida las evidencias afectadas; el HTML se recalcula y el
   cierre se sella. Un score numérico por sí solo nunca autoriza cerrar.

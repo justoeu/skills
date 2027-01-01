@@ -296,6 +296,8 @@ export function artifactIdentity(dir) {
     'project-gates.json',
     'tracking.json',
   ];
+  // Só quando existe: incluí-lo sempre invalidaria os selos anteriores à 1.16.
+  if (fs.existsSync(path.join(dir, 'ci.json'))) names.push('ci.json');
   for (const folder of ['reviews', 'hooks']) {
     const p = path.join(dir, folder);
     if (fs.existsSync(p))

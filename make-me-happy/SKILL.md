@@ -11,7 +11,7 @@ description: >
   Use para /make-me-happy ou /mmh e implementação de uma mudança definida;
   não para auditoria isolada, consulta sobre Git ou simples uso de worktrees.
 metadata:
-  version: 1.15.0
+  version: 1.16.0
   aliases: mmh
 ---
 
@@ -63,6 +63,7 @@ para os scripts; sem Git, use o fallback inline documentado abaixo. Os caminhos
 | `--ui-drive fast\|guided\|off` | Default fast quando houver UI; guided explora antes; off é bypass explícito |
 | `--slack CANAL\|off` | Responde de antemão a pergunta do canal; sem a opção, pergunte no início de toda run nova |
 | `--revisor LLM\|agente` | Responde de antemão quem faz a [revisão final](references/final-review.md): outro LLM ou só outro agente |
+| `--ci esperar\|off` | Responde de antemão o [push e o CI](references/ci-watch.md): `esperar` permite push e PR e só entrega com CI verde |
 | `--join LINK` | Entra como participante na thread de uma run já aberta; não cria run nova |
 | `--fresh` | Nova run com ID único; preserva packs e slices anteriores, sem reutilizar seus resultados |
 
@@ -100,8 +101,9 @@ misture os artefatos.
 | `score` | Corrigir os blockers informados pelo verificador |
 | `project-gates` | Gates adicionais e acompanhamento canônico |
 | `final-review` | Code review completo por outro LLM ou outro agente (§6a) |
+| `ci` | Push e vigia até o CI ficar verde (§6b) |
 | `close` | Executar close e reconstruir HTML |
-| `closed` | Mostrar relatório histórico; não tratar como validação de mudanças posteriores |
+| `closed` | Mostrar relatório histórico; não tratar como validação de mudanças posteriores. Com `historical_pack.delivery` diferente de `success`, `not-required` e `waived`, falta conferir o último push (§7) |
 
 O campo `slack` vale junto com o próximo passo:
 
@@ -147,7 +149,8 @@ se a escolha fast/guided/off não estiver resolvida pelo pedido; fast é o defau
 Leia o [protocolo](references/slack-thread.md) antes do primeiro envio. Na mesma pergunta,
 mesmo sem Slack, defina **quem faz a [revisão final](references/final-review.md)**: outro LLM,
 dizendo a qual provedor o código será enviado, ou só outro agente. Grave com `final-review.mjs choose`.
-A autorização vale só para o LLM escolhido.
+A autorização vale só para o LLM escolhido. Pergunte também se a run **pode fazer push e abrir PR** e como
+ler o [CI](references/ci-watch.md); grave com `ci-watch.mjs choose`.
 
 1. Veja se há uma ferramenta de enviar mensagem do Slack **já autorizada** nesta sessão.
    Ferramenta adiada conta; só a de autenticar, não. Sem Slack, avise em uma linha como
@@ -326,7 +329,7 @@ infraestrutura deve produzir impedimento concreto, não loop indefinido.
 arquivo isolado): rode só o que o diff dela invalidou: teste alterado, testes que citam a
 produção alterada, mutação do alterado e o analisador que apontou. O gate inteiro volta se
 ela tocar configuração compartilhada, build, dependência, migração, contrato ou mais de um
-módulo, ou se ele não estava verde nesses passos. Havendo CI no PR, confira o resultado.
+módulo, ou se ele não estava verde nesses passos. O CI remoto segue o §6b.
 Isso não alcança os carimbos do pack, que qualquer arquivo alterado invalida, até de teste:
 refaça-os por [lifecycle.md](references/lifecycle.md#correção-pontual).
 
@@ -358,6 +361,17 @@ Achado procedente volta ao implementer, e o mesmo revisor confere a correção e
 `score` e `close` recusam revisor que escreveu código, arquivo sem leitura, achado aberto
 ou revisão anterior à última alteração. Esta etapa não abre PR nem comenta nele sem pedido.
 
+## 6b. CI verde no servidor
+
+Com push combinado, envie o código e chame **logo em seguida um único agente vigia**
+([ci-watcher](agents/ci-watcher.md)) em segundo plano, junto com a revisão final. Ele espera o CI do GitHub,
+Forgejo ou Gitea terminar, lê o log do que falhou e repassa a você. Siga [ci-watch.md](references/ci-watch.md):
+
+push → `ci-watch.mjs watch` → vermelho: corrigir a causa, testar, novo push, vigiar de novo → verde
+
+`score` e `close` recusam CI vermelho, em execução, ausente ou de código anterior. Só o usuário aceita fechar
+sem verde (`waive`, com motivo). Nunca diga que terminou com base no push ou nos testes locais.
+
 ## 7. Limpeza, fechamento e relatório
 
 ```bash
@@ -379,7 +393,7 @@ novas capturas nativas, mas não remove um job do agendador por conta própria.
 No fallback sem Git, não execute os dois comandos de worktree. Remove nunca força
 exclusão de trabalho sujo/não integrado. Recursos de outras runs permanecem intactos.
 Score retorna blockers: pontuação, cobertura, testes finais, hooks, freshness, gates
-acompanhamento e revisão final. **Só close grava status closed**, após validar tudo e selar a run.
+acompanhamento, revisão final e CI remoto. **Só close grava status closed**, após validar tudo e selar a run.
 HTML recalcula o resultado e distingue relatório histórico de validação do código atual.
 Pode gerar HTML parcial a qualquer momento, sem declarar conclusão.
 
@@ -390,7 +404,10 @@ alterados pela run também precisam de destinação explícita. Não deixe esses
 pendentes sem informar: o próximo `add` recusa alterações de packs anteriores.
 O commit do pack preserva o selo, pois não muda o conteúdo de produto verificado.
 
+**Só entregue com o último push verde.** Com push combinado, envie o commit do pack e chame o vigia com `--final`.
+Vermelho volta à correção; o resultado fica fora do pack e aparece em `resume` (`delivery`).
+
 No resultado, informe branch into, entregas, comandos/resultados, quem fez a revisão final
-(agente, LLM e, se não foi outro LLM, o motivo), pendências reais,
+(agente, LLM e, se não foi outro LLM, o motivo), o link do CI e sua situação, pendências reais,
 alterações de acompanhamento e path absoluto do HTML. Abrir PR/push/deploy depende do
 pedido e das regras do projeto; não são efeitos implícitos de obter score 10.

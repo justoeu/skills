@@ -4,6 +4,7 @@
  *
  *   node score.mjs --dir docs/impl/make-me-happy/<run>
  */
+import { ciHistory, ciStatus } from './ci-gate.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -337,12 +338,15 @@ export function scorePack(dir, { historical = false } = {}) {
   // Pack já selado não é reavaliado: os anteriores à 1.15 não tinham esta etapa.
   const finalReview = seal ? null : finalReviewStatus(dir, current);
   for (const reason of finalReview?.reasons || []) blockers.push({ step: 'final-review', reason });
+  // Idem para o CI remoto, exigido desde a 1.16.
+  const ci = seal ? ciHistory(dir) : ciStatus(dir, current);
+  for (const reason of ci?.reasons || []) blockers.push({ step: 'ci', reason });
   return {
     score: points,
     max: 10,
     coverage,
     pack_closable: packClosable,
-    closable: packClosable && projectComplete && trackingComplete && (!finalReview || finalReview.ok),
+    closable: packClosable && projectComplete && trackingComplete && (!finalReview || finalReview.ok) && (!ci || ci.ok),
     historical: !!seal,
     evidence: current,
     evidence_checks: evidenceChecks,
@@ -351,6 +355,7 @@ export function scorePack(dir, { historical = false } = {}) {
     project_complete: projectComplete,
     tracking_complete: trackingComplete,
     final_review: finalReview || finalReviewHistory(dir),
+    ci,
     blockers,
     gates,
   };
