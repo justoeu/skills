@@ -38,7 +38,7 @@ export function atomicWrite(file, data) {
 export function writeJson(file, data) {
   atomicWrite(file, JSON.stringify(data, null, 2) + '\n');
 }
-const busy = (message) => Object.assign(new Error(message), { code: 'MMH_BUSY' });
+const busy = (message, own = false) => Object.assign(new Error(message), { code: 'MMH_BUSY', own });
 
 function withDirLock(dir, lockName, label, fn) {
   fs.mkdirSync(dir, { recursive: true });
@@ -67,7 +67,7 @@ function withDirLock(dir, lockName, label, fn) {
           alive = err.code !== 'ESRCH';
         }
       }
-      if (alive) throw busy(`${label} writer busy: ${lock}; retry after the current writer finishes`);
+      if (alive) throw busy(`${label} writer busy: ${lock}; retry after the current writer finishes`, owner?.pid === process.pid);
       fs.rmSync(path.join(lock, name), { force: true });
       try {
         fs.renameSync(prepared, lock);
@@ -102,26 +102,35 @@ function releaseLock(lock, ownerName) {
     if (!['ENOENT', 'ENOTEMPTY', 'EEXIST'].includes(e.code)) throw e;
   }
 }
-export function withPackLock(dir, fn) {
-  return withDirLock(dir, '.writer-lock', 'pack', fn);
-}
-
-const SLACK_LOCK_WAIT_MS = 10_000;
 const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-/**
- * Lock só do slack.json, com espera curta. O lock do pack fica preso durante a suíte de
- * testes, e a conversa não pode parar com ele. Quem usa os dois pega o do pack primeiro.
- */
-export function withSlackLock(dir, fn, waitMs = SLACK_LOCK_WAIT_MS) {
+function waiting(waitMs, attempt) {
   const deadline = Date.now() + waitMs;
   for (;;) {
     try {
-      return withDirLock(dir, '.slack-lock', 'slack.json', fn);
+      return attempt();
     } catch (e) {
-      if (e.code !== 'MMH_BUSY' || Date.now() >= deadline) throw e;
+      // Lock deste mesmo processo não se solta enquanto ele espera.
+      if (e.code !== 'MMH_BUSY' || e.own || Date.now() >= deadline) throw e;
       sleepSync(15 + Math.random() * 45);
     }
   }
+}
+export function withPackLock(dir, fn, waitMs = 0) {
+  return waiting(waitMs, () => withDirLock(dir, '.writer-lock', 'pack', fn));
+}
+/** Uma operação de worktree por vez. É outro lock porque ela roda a suíte: com o do pack preso, a página e os relatos parariam. */
+export function withWorktreesLock(dir, fn, waitMs = 0) {
+  return waiting(waitMs, () => withDirLock(dir, '.worktrees-lock', 'worktrees', fn));
+}
+/** Espera de quem grava um resultado: cada evento refaz o HTML com o lock preso por alguns segundos. */
+export const PACK_LOCK_WAIT_MS = 15_000;
+
+const SLACK_LOCK_WAIT_MS = 10_000;
+/**
+ * Lock só do slack.json, com espera curta: a conversa não disputa com quem grava o pack. Quem usa os dois pega o do pack primeiro.
+ */
+export function withSlackLock(dir, fn, waitMs = SLACK_LOCK_WAIT_MS) {
+  return waiting(waitMs, () => withDirLock(dir, '.slack-lock', 'slack.json', fn));
 }
 export function findRoot(dir) {
   let cur = path.resolve(dir);

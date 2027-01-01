@@ -23,6 +23,8 @@ function fixture(t) {
   return dir;
 }
 const html = dir => fs.readFileSync(path.join(dir, 'report.html'), 'utf8');
+// O card mostra só o relato vigente; o histórico guarda os anteriores.
+const cards = dir => html(dir).split('id="panel-tasks"')[1].split('id="panel-qualidade"')[0];
 
 test('default watcher renders immediately and after ten minutes with updated task data', async t => {
   const dir = fixture(t), abort = new AbortController(), times = [];
@@ -163,7 +165,7 @@ test('progress is visible but cannot change task status, versions, evidence or c
   assert.throws(() => writeTaskProgress(dir, { id: 'T-001', expected_version: 0, summary: 'x' }), /stale progress/);
   assert.throws(() => writeTaskProgress(dir, { id: 'T-001', expected_version: 1, summary: 'x', next: 'invalid' }), /invalid progress/);
   updateTask(dir, { id: 'T-001', expected_version: 1, patch: { notes: 'Nova versão aplicada' } });
-  assert.doesNotMatch(html(dir), /Parser implementado; testes pendentes/);
+  assert.doesNotMatch(cards(dir), /Parser implementado; testes pendentes/);
 });
 
 test('progress from another run is not shown and embedded HTML remains inert', t => {
@@ -172,7 +174,7 @@ test('progress from another run is not shown and embedded HTML remains inert', t
   assert.doesNotMatch(html(dir), /<script>forged\(\)<\/script>/);
   const file = path.join(dir, 'progress/T-001.json'), progress = readJson(file);
   progress.run_id = 'other'; writeJson(file, progress); buildReport(dir);
-  assert.doesNotMatch(html(dir), /forged\(\)/);
+  assert.doesNotMatch(cards(dir), /forged\(\)/);
 });
 
 test('real CLI renders on timer, reports status, rejects duplicates and flushes on SIGTERM', { timeout: 15000 }, async t => {
@@ -180,8 +182,8 @@ test('real CLI renders on timer, reports status, rejects duplicates and flushes 
   const child = spawn(process.execPath, [cli, 'start', '--dir', dir, '--interval-seconds', '1'], { stdio: ['ignore', 'pipe', 'pipe'] });
   t.after(() => { if (child.exitCode === null) child.kill('SIGTERM'); });
   const exit = new Promise(resolve => child.on('exit', (code, signal) => resolve({ code, signal })));
-  let buffer = '', cycles = 0, readyResolve, secondResolve;
-  const ready = new Promise(resolve => { readyResolve = resolve; }), second = new Promise(resolve => { secondResolve = resolve; });
+  let buffer = '', readyResolve;
+  const ready = new Promise(resolve => { readyResolve = resolve; });
   child.stdout.on('data', chunk => {
     buffer += chunk;
     let index;
@@ -189,7 +191,7 @@ test('real CLI renders on timer, reports status, rejects duplicates and flushes 
       const line = buffer.slice(0, index); buffer = buffer.slice(index + 1);
       if (!line) continue;
       const event = JSON.parse(line);
-      if (event.ok) { cycles++; if (cycles === 1) readyResolve(); if (cycles === 2) secondResolve(); }
+      if (event.ok) readyResolve();
     }
   });
   await ready;
@@ -198,7 +200,9 @@ test('real CLI renders on timer, reports status, rejects duplicates and flushes 
   const duplicate = spawnSync(process.execPath, [cli, 'start', '--dir', dir], { encoding: 'utf8' });
   assert.equal(duplicate.status, 1); assert.match(duplicate.stderr, /already running/);
   const doc = readJson(path.join(dir, 'TASKS.json')); doc.tasks[0].notes = 'Atualização entre ciclos reais';
-  writeJson(path.join(dir, 'TASKS.json'), doc); await second;
+  writeJson(path.join(dir, 'TASKS.json'), doc);
+  // Um ciclo iniciado antes da gravação não conta: espera o conteúdo, não o número do ciclo.
+  for (const until = Date.now() + 8000; Date.now() < until && !/Atualização entre ciclos reais/.test(html(dir));) await new Promise(resolve => setTimeout(resolve, 100));
   assert.match(html(dir), /Atualização entre ciclos reais/);
   child.kill('SIGTERM'); assert.equal((await exit).code, 0);
   assert.equal(reportWatchStatus(dir).running, false);

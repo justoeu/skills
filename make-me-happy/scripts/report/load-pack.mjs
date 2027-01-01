@@ -13,6 +13,7 @@ import { validSeal } from '../state-io.mjs';
 import { STEPS } from '../steps.mjs';
 import { reportWatchStatus } from '../report-watch-state.mjs';
 import { redactValue } from '../redact.mjs';
+import { readEvents, resultEvent, stepEvent, STEP_NAME, outcome, proofEvent } from '../events.mjs';
 
 export const AXES = ['standards', 'spec', 'correctness'];
 export const HOOKS = ['arch-alignment', 'reinvention', 'security', 'performance', 'overengineering', 'deps-freshness', 'ui-acceptance'];
@@ -113,6 +114,7 @@ export function loadPack(dir, { now = new Date() } = {}) {
 
   const steps = buildSteps({ meta, tasks, worktrees, immutability, reviews, score, coverage, projectGates, files, tasksDoc, hooksPack });
   const times = runTimes(meta, steps);
+  const events = history(meta, { tasks, reviews, tests: testsRaw, recorded: readEvents(dir, meta.run_id) });
 
   // O relatório é artefato compartilhado: nada do que ele renderiza pode expor
   // paths da máquina (home do usuário, raiz do repo). Redige o pack normalizado
@@ -132,6 +134,7 @@ export function loadPack(dir, { now = new Date() } = {}) {
       tests,
       payloads,
       reviews,
+      ci: readJson('ci.json'),
       extraReviews,
       hooksPack,
       projectGates,
@@ -141,6 +144,8 @@ export function loadPack(dir, { now = new Date() } = {}) {
       diagrams,
       steps,
       times,
+      events,
+      sealed: !!validSeal(dir),
       warnings,
       generatedAt: now.toISOString(),
       reportWatch: reportWatchStatus(dir),
@@ -204,7 +209,7 @@ function evidence(v, fallbackTest) {
       output: v.output_excerpt || v.output || v.message || v.assertion || null,
       at: v.at || null,
       text: v.note || null,
-      ok: typeof v.ok === 'boolean' ? v.ok : null,
+      ok: outcome(v),
     };
   }
   if (typeof v === 'string' && v.trim()) return { test: fallbackTest || null, text: v };
@@ -283,6 +288,7 @@ export function normalizeTasks(doc, results = new Map(), warn = () => {}, { seal
       acceptance: arr(merged.acceptance).map((x) => (typeof x === 'string' ? x : JSON.stringify(x))),
       cover_pct: num(merged.cover_pct),
       phase: merged.phase ?? null,
+      authors: arr(merged.authors).filter(isObj).map((a) => ({ agent: String(a.agent || ''), llm: String(a.llm || '') })),
     };
   });
 }
@@ -710,7 +716,7 @@ function loadUi(dir, readJson, warn) {
     }
   }
   return {
-    scope: scope && isObj(scope) ? { present: true, touched: scope.ui_touched === true, how: scope.how || null, screens: arr(scope.screens).length } : { present: false, touched: false },
+    scope: scope && isObj(scope) ? { present: true, touched: typeof scope.ui_touched === 'boolean' ? scope.ui_touched : null, bypass: scope.bypass === true, how: scope.how || null, screens: arr(scope.screens).length } : { present: false, touched: null, bypass: false },
     boot: boot && isObj(boot) ? { present: true, cmd: boot.cmd || null, url: boot.url || null, ok: isObj(boot.health) ? boot.health.ok === true : null } : { present: false },
     e2e: e2e && isObj(e2e) ? { present: true, cmd: e2e.cmd || null, ok: e2e.ok === true } : { present: false },
     journeys,
@@ -813,11 +819,30 @@ function loadDiagrams(dir, tasks) {
 
 // ---------- steps / timeline ----------
 
-const STEP_LABEL = {
-  explore: 'Etapa Zero', planner: 'Planner', worktrees: 'Worktrees', implement: 'Implementação',
-  immutability: 'Imutabilidade', 'ui-acceptance': 'Aceitação de UI', review: 'Review 3 eixos', score: 'Score', clean: 'Limpeza', 'project-gates': 'Gates do projeto', 'final-review': 'Revisão final', ci: 'CI remoto',
-};
-export { STEP_LABEL };
+/** Runs abertas antes do histórico existir: o que os próprios arquivos do pack datam. */
+function history(meta, { tasks, reviews, tests, recorded }) {
+  // Run aberta por esta versão registra tudo desde o começo: não há o que deduzir.
+  if (recorded.some((e) => e.kind === 'run' && e.state === 'started' && e.text.startsWith('Run iniciada'))) return recorded;
+  const old = [];
+  const add = (at, event) => { if (event && Number.isFinite(Date.parse(at))) old.push({ at, ...event }); };
+  add(meta.started_at, { kind: 'run', state: 'started', text: `Run iniciada${meta.branch ? ` em ${meta.branch}` : ''}` });
+  for (const [id, s] of Object.entries(isObj(meta.steps) ? meta.steps : {})) {
+    if (!STEPS.includes(id) || !isObj(s)) continue;
+    if (s.finished_at !== s.started_at) add(s.started_at, stepEvent(id, 'in_progress'));
+    if (['done', 'failed', 'skipped'].includes(s.status)) add(s.finished_at, stepEvent(id, s.status, s.note));
+  }
+  for (const t of tasks) {
+    for (const key of ['red', 'before', 'green', 'after']) if (t[key]) add(t[key].at, proofEvent(t.id, key, t[key]));
+    if (t.progress) add(t.progress.at, { kind: 'progress', state: t.progress.blockers.length ? 'blocked' : 'info', task: t.id, text: `${t.id}: ${t.progress.summary}` });
+  }
+  for (const [axis, r] of Object.entries(reviews))
+    for (const round of r.rounds) add(round.at, resultEvent(`reviews/${axis}.json`, round));
+  if (isObj(tests)) add(tests.evidence?.at || tests.at, resultEvent('tests.json', tests));
+  if (meta.status === 'closed') add(meta.finished_at, { kind: 'run', state: 'done', text: 'Run fechada' });
+  const first = recorded.length ? Date.parse(recorded[0].at) : Infinity;
+  return [...old.filter((e) => Date.parse(e.at) < first), ...recorded].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+}
+
 
 function buildSteps({ meta, tasks, worktrees, immutability, reviews, score, coverage, projectGates, files, tasksDoc, hooksPack }) {
   const recorded = isObj(meta.steps) ? meta.steps : {};
@@ -830,9 +855,9 @@ function buildSteps({ meta, tasks, worktrees, immutability, reviews, score, cove
     worktrees: () => (worktrees ? (worktrees.skipped ? 'skipped' : slices.length ? 'done' : 'pending') : 'pending'),
     implement: () => (!tasks.length ? 'pending' : tasks.every((t) => t.status === 'DONE') ? 'done' : tasks.some((t) => t.status !== 'OPEN') ? 'in_progress' : 'pending'),
     immutability: () => (!immutability ? 'pending' : immutability.green ? 'done' : 'failed'),
-    'ui-acceptance': () => (!uiAcceptance ? 'pending' : uiAcceptance.verdict === 'SKIP' ? 'skipped' : uiAcceptance.verdict === 'APPROVE' ? 'done' : uiAcceptance.verdict === 'OPEN' ? 'in_progress' : 'failed'),
+    'ui-acceptance': () => (!uiAcceptance?.present ? 'pending' : uiAcceptance.verdict === 'SKIP' ? 'skipped' : uiAcceptance.verdict === 'APPROVE' ? 'done' : uiAcceptance.verdict === 'OPEN' ? 'in_progress' : 'failed'),
     review: () => (verdicts.every((v) => v == null) ? 'pending' : verdicts.includes('REJECT') ? 'failed' : verdicts.every((v) => v === 'APPROVE' || v === 'SKIP') ? 'done' : 'in_progress'),
-    score: () => (!score ? 'pending' : score.closable ? 'done' : 'failed'),
+    score: () => (score?.closable ? 'done' : 'pending'),
     clean: () => (worktrees?.skipped ? 'skipped' : slices.length && slices.every((s) => s.removed) ? 'done' : slices.length ? 'in_progress' : 'pending'),
     'project-gates': () => (projectGates.present ? (projectGates.gates.some((g) => g.status !== 'DONE' && g.status !== 'N/A') ? 'in_progress' : 'done') : projectGates.inferred ? 'done' : 'pending'),
     'final-review': () => (!reviews.final.present ? (score?.historical ? 'skipped' : 'pending') : reviews.final.verdict === 'APPROVE' ? 'done' : 'failed'),
@@ -842,10 +867,12 @@ function buildSteps({ meta, tasks, worktrees, immutability, reviews, score, cove
   return STEPS.map((id) => {
     const r = isObj(recorded[id]) ? recorded[id] : null;
     const invalid=score?.blockers?.some(b=>b.step===id);
-    const status = id==='ci' ? infer.ci() : invalid ? (id==='project-gates' ? 'in_progress' : id==='final-review' && !reviews.final.present ? 'pending' : 'failed') : r?.status || infer[id]();
+    const known = r?.status || infer[id]();
+    // Pendência em etapa que nem começou não é falha; em etapa concluída, o resultado deixou de valer.
+    const status = id === 'ci' ? infer.ci() : !invalid || known !== 'done' ? known : 'stale';
     return {
       id,
-      label: STEP_LABEL[id],
+      label: STEP_NAME[id],
       status,
       inferred: !r,
       started_at: r?.started_at || null,

@@ -184,10 +184,11 @@ test('above shipping threshold', () => assert.equal(cart.total([{ priceCents: 10
   helper('run-meta.mjs', ['close', '--dir', out]);
   assert.doesNotMatch(helper('build-report.mjs', ['--dir', out]), /WARN/);
   const html = fs.readFileSync(path.join(out, 'report.html'), 'utf8');
-  assert.match(html, /Checks ✓/);
+  assert.match(html, /Run fechada/);
+  assert.match(html, /<h4>[^<]*[Cc]hecage[^<]*<span class="chip ok"/);
   assert.match(html, /2500/);
   assert.match(html, /Revisão final independente[\s\S]*Juiz[\s\S]*GPT \(Codex\)[\s\S]*outro LLM/);
-  assert.doesNotMatch(html, /R→G ✗|DONE sem evidência RED/);
+  assert.doesNotMatch(html, /Sem prova de teste|Fechada sem selo válido/);
   const history = JSON.parse(helper('resume.mjs', ['--root', root], { fails: true }));
   assert.equal(history.resumable, false);
   assert.equal(history.next_step, 'closed');

@@ -17,8 +17,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { publishEvent, resultEvent } from './events.mjs';
 import {
-  readJson, writeJson, atomicWrite, withPackLock, captureEvidence, attachEvidence,
+  readJson, writeJson, atomicWrite, withPackLock, PACK_LOCK_WAIT_MS, captureEvidence, attachEvidence,
   validEvidence, isExcluded, productFiles, digest,
 } from './state-io.mjs';
 
@@ -129,7 +130,7 @@ export function chooseReviewer(dir, { host, llm, agentOnly = false, reason = '' 
     meta.final_reviewer = { host: text(host), ...(agentOnly ? { agent_only: true, reason: text(reason) } : { llm: text(llm) }) };
     writeJson(file, meta);
     return meta.final_reviewer;
-  });
+  }, PACK_LOCK_WAIT_MS);
 }
 
 const CLIS = ['codex', 'claude', 'gemini', 'agy', 'grok', 'opencode', 'muse', 'copilot'];
@@ -328,7 +329,7 @@ export function prepareReview(dir, { base: ref, response } = {}) {
   if (response) fs.copyFileSync(path.resolve(response), path.join(dest, 'response.md'));
   fs.copyFileSync(new URL('../agents/final-reviewer.md', import.meta.url), path.join(dest, 'instructions.md'));
 
-  withPackLock(dir, () => writeJson(path.join(dir, SCOPE), attachEvidence(dir, { base, head, files, skippable, omitted }, evidence)));
+  withPackLock(dir, () => writeJson(path.join(dir, SCOPE), attachEvidence(dir, { base, head, files, skippable, omitted }, evidence)), PACK_LOCK_WAIT_MS);
   return { dir: dest, reviewer: meta.final_reviewer, base, head, files, skippable, omitted, removed, ...(warning && { warning }) };
 }
 
@@ -437,7 +438,7 @@ export function recordReview(dir, reply, { agent, llm, fallbackReason = '' }) {
       '', `VERDICT: ${doc.verdict}`, '',
     ].join('\n'));
     return doc;
-  });
+  }, PACK_LOCK_WAIT_MS);
 }
 
 // ---------- gate ----------
@@ -497,6 +498,12 @@ if (path.basename(process.argv[1] || '') === 'final-review.mjs') {
     const run = commands[process.argv[2]];
     if (!run) throw new Error(`usage: final-review.mjs ${Object.keys(commands).join('|')}`);
     const result = run();
+    const event = {
+      choose: () => ({ kind: 'review', state: 'info', text: `Revisão final combinada com ${result.agent_only ? 'outro agente' : result.llm}`, detail: result.reason }),
+      prepare: () => ({ kind: 'review', state: 'started', id: 'final', text: `Revisão final começou: ${result.files.length} arquivo(s)`, by: result.reviewer.llm }),
+      record: () => ({ ...resultEvent('reviews/final.json', result), by: result.reviewer.agent }),
+    }[process.argv[2]];
+    if (event) publishEvent(dir, event);
     console.log(JSON.stringify(result, null, 2));
     if (process.argv[2] === 'check' && !result.ok) process.exit(1);
   } catch (e) {

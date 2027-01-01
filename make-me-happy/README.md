@@ -1,6 +1,6 @@
 # make-me-happy
 
-**Version 1.16.0** · Alias: `/mmh`
+**Version 1.17.0** · Alias: `/mmh`
 
 [English](#english) · [Português](#português) · [Español](#español)
 
@@ -70,9 +70,10 @@ and the [state/evidence protocol](references/lifecycle.md) for the artifacts.
 - Tasks derived from the SDD follow a [practical ASD-STE100 adaptation](references/task-writing.md):
   direct actions, consistent terms, observable acceptance criteria — kept in the JSON,
   the regenerated Markdown and the HTML.
-- [Automatic HTML report](references/automatic-report.md): event-driven updates plus
-  a ten-minute cadence, native scheduler/subtask when available, Node timer as
-  fallback; includes per-task partial progress and a final capture on pause/close.
+- **[Live HTML report](references/automatic-report.md):** every task started or finished,
+  test, review, hook and CI result updates the page, which reloads itself. The first screen
+  shows what is happening, what needs attention and what is left. A ten-minute
+  monitor (native scheduler/subtask, or a Node timer) covers files changed by hand.
 - **[Slack thread per run](references/slack-thread.md):** when Slack is authorized, every
   new run asks which channel to use (`--slack CHANNEL|off` answers in advance), opens one new
   message and keeps the whole conversation in its thread. Agents have a name, role, scope and
@@ -147,9 +148,11 @@ e o [protocolo de estado/evidência](references/lifecycle.md) para os artefatos.
 - Tasks após o SDD seguem uma [adaptação prática do ASD-STE100](references/task-writing.md):
   ações diretas, termos consistentes e aceite observável — no JSON, no Markdown
   regenerado e no HTML.
-- [Relatório HTML automático](references/automatic-report.md): atualização por evento
-  e a cada dez minutos, agendador/subtask nativo quando disponível, timer Node como
-  fallback; inclui andamento parcial por task e captura final ao pausar/fechar.
+- **[Relatório HTML ao vivo](references/automatic-report.md):** cada task iniciada ou
+  concluída, teste, revisão, hook e resultado de CI atualiza a página, que se recarrega
+  sozinha. A primeira tela mostra o que está acontecendo, o que precisa de atenção e o que
+  falta. Um monitor de dez minutos (agendador/subtask nativo, ou timer Node) cobre
+  arquivos alterados à mão.
 - **[Thread do Slack por run](references/slack-thread.md):** com o Slack autorizado, toda run
   nova pergunta o canal (`--slack CANAL|off` já responde), abre uma mensagem nova e mantém a
   conversa inteira na thread dela. Cada agente tem nome, papel, escopo e LLM, e conversa com os
@@ -224,9 +227,11 @@ y el [protocolo de estado/evidencia](references/lifecycle.md) para los artefacto
 - Las tasks posteriores al SDD siguen una [adaptación práctica del ASD-STE100](references/task-writing.md):
   acciones directas, términos consistentes y aceptación observable — en el JSON, en
   el Markdown regenerado y en el HTML.
-- [Informe HTML automático](references/automatic-report.md): actualización por evento
-  y cada diez minutos, scheduler/subtask nativo cuando está disponible, timer de Node
-  como fallback; incluye progreso parcial por task y captura final al pausar/cerrar.
+- **[Informe HTML en vivo](references/automatic-report.md):** cada task iniciada o
+  terminada, prueba, revisión, hook y resultado de CI actualiza la página, que se recarga
+  sola. La primera pantalla muestra qué está pasando, qué requiere atención y qué falta.
+  Un monitor de diez minutos (scheduler/subtask nativo, o timer de Node) cubre los
+  archivos modificados a mano.
 - **[Hilo de Slack por run](references/slack-thread.md):** con Slack autorizado, cada run
   nueva pregunta el canal (`--slack CANAL|off` ya responde), abre un mensaje nuevo y mantiene
   toda la conversación en su hilo. Cada agente tiene nombre, rol, alcance y LLM, y conversa con

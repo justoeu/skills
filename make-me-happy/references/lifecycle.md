@@ -14,8 +14,10 @@ Oracle é o único escritor de TASKS.json/TASKS.md, meta, tests, coverage e trac
 Agentes escrevem arquivos próprios (results/T-id.json, reviews/eixo.json, hooks/id.json).
 O helper usa lock por pack, escrita por rename e controle de versão da task. Lock
 ocupado deve ser retomado depois do escritor; lock de processo encerrado é recuperado.
-Não contorne lock ativo. `slack.json` tem lock próprio, com espera curta: a conversa segue
-enquanto add/sync/merge seguram o pack. Quem usa os dois pega o do pack primeiro. Após crash entre JSON e Markdown, `run-meta.mjs sync` regenera
+Não contorne lock ativo. `worktrees.mjs` usa lock próprio (`.worktrees-lock`) durante add/sync/merge
+e pega o do pack só para gravar; não commite o pack enquanto ele roda. `score.mjs` sai com 3 se o pack
+estiver ocupado: nada foi avaliado, repita. `slack.json` também tem o seu, com espera curta. Quem usa o do
+pack e o do Slack pega o do pack primeiro. Após crash entre JSON e Markdown, `run-meta.mjs sync` regenera
 TASKS.md a partir do JSON.
 
 O HTML usa o mesmo lock e escrita atômica, sem alterar agregados. A

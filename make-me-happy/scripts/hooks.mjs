@@ -19,7 +19,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { writeJson, digest, captureEvidence, attachEvidence, withPackLock, MAX_OUTPUT } from './state-io.mjs';
+import { writeJson, digest, captureEvidence, attachEvidence, withPackLock, PACK_LOCK_WAIT_MS, MAX_OUTPUT } from './state-io.mjs';
+import { publishEvent, resultEvent } from './events.mjs';
 
 export const HOOK_IDS = [
   'arch-alignment',
@@ -712,6 +713,7 @@ async function main() {
     }
     const facts = buildDiffFacts(repoRoot, base, arg('head', 'HEAD'));
     writeJson(path.join(hooksDir, 'diff-facts.json'), facts);
+    publishEvent(outDir, { kind: 'hook', state: 'started', text: `Hooks: análise de ${facts.files.length} arquivo(s) alterado(s)` });
     console.log(
       `diff-facts → ${path.join(hooksDir, 'diff-facts.json')} · ${facts.files.length} arquivos · ${facts.manifests.reduce((n, m) => n + m.added.length, 0)} deps novas · ${facts.routes.length} rotas · ${facts.migrations.length} migrações`,
     );
@@ -726,6 +728,7 @@ async function main() {
     });
     if (started) doc = attachEvidence(outDir, doc, started);
     writeJson(path.join(hooksDir, 'deps-freshness.json'), doc);
+    publishEvent(outDir, () => resultEvent('hooks/deps-freshness.json', doc));
     console.log(
       `deps-freshness [${doc.scope}] → ${doc.verdict} · ${doc.deps.length} deps · ${doc.findings.length} achados`,
     );
@@ -742,6 +745,7 @@ async function main() {
       return;
     }
     writeJson(path.join(hooksDir, 'arch-map.json'), map);
+    publishEvent(outDir, null);
     console.log(
       `arch-map → derivado do atlas-docs · ${map.libs.length} libs · ${map.adrs.length} ADRs · ${map.containers.length} containers`,
     );
@@ -754,6 +758,7 @@ async function main() {
       require: arg('require', 'all'),
     });
     writeJson(path.join(hooksDir, 'verdict.json'), v);
+    publishEvent(outDir, { kind: 'hook', state: v.verdict === 'PASS' ? 'done' : 'failed', text: v.verdict === 'PASS' ? 'Todos os hooks passaram' : `Hooks: ${v.hooks.filter((h) => h.blocking).length} impedem o fechamento` });
     for (const row of v.hooks) {
       const label = HOOK_LABEL[row.hook] || row.hook;
       console.log(
@@ -791,7 +796,8 @@ async function main() {
           at: nowIso(),
         });
       writeJson(file, doc);
-    });
+    }, PACK_LOCK_WAIT_MS);
+    publishEvent(outDir, { kind: 'hook', state: 'waived', text: `Achado dispensado pelo usuário: ${hook} ${finding}`, detail: reason });
     console.log(`waiver gravado: ${hook}#${finding}`);
     return;
   }

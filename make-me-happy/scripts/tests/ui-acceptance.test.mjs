@@ -137,11 +137,11 @@ test('report: hook de UI + bloco Aceitação de UI + galeria embutida', () => {
   const { html } = buildReport(dir, { now: NOW });
   assert.match(html, /Aceitação de UI \(runtime\)/);
   assert.match(html, /TypeError no submit/);
-  const uiPanel = html.slice(html.indexOf('Aceitação de UI <span'), html.indexOf('Waivers') === -1 ? undefined : html.indexOf('Waivers'));
+  const uiPanel = html.slice(html.indexOf('id="q-ui"'), html.indexOf('id="q-worktrees"'));
   assert.match(uiPanel, /npm run dev/);
   assert.match(uiPanel, /checkout/);
   assert.match(html, /data:image\/png;base64,/);
-  assert.match(html, /Hook Aceitação de UI \(runtime\): 1 achado\(s\) ≥ high aberto\(s\)/);
+  assert.match(html, /Aceitação de UI \(runtime\): TypeError no submit/);
 });
 
 test('CLI scope grava ui-scope.json', () => {

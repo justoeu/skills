@@ -1,4 +1,50 @@
-# Acompanhamento periódico do HTML
+# Relatório HTML ao vivo
+
+A página responde, na primeira tela, o que está acontecendo, o que precisa de atenção e o
+que falta para fechar. Tasks, qualidade, plano e histórico ficam nas outras abas.
+
+## Cada acontecimento atualiza a página
+
+`scripts/events.mjs` acrescenta uma linha a `events.jsonl` e o HTML é refeito. Isso já
+acontece sozinho em:
+
+| Acontecimento | Quem registra |
+|---|---|
+| Run iniciada, retomada, fechada ou com fechamento recusado | `run-meta.mjs init`, `adopt`, `close` |
+| Etapa começou, terminou, falhou ou foi dispensada | `run-meta.mjs step` |
+| Task iniciada, provada, concluída, bloqueada ou reaberta | `run-meta.mjs task` |
+| Relato do executor | `task-progress.mjs` |
+| Resultado de testes, cobertura, contratos, revisão, hook e gates | `run-meta.mjs stamp` |
+| Worktree criada, atualizada, integrada ou removida, e a falha disso | `worktrees.mjs` |
+| Hooks, dispensas, aceitação de UI, revisão final, pontuação e CI | o script de cada um |
+
+O que roda fora desses scripts não aparece sozinho. Anuncie ao começar e registre o desfecho:
+
+```bash
+node "$SKILL_ROOT/scripts/run-meta.mjs" event --dir "$OUT" --kind tests --state started --text "Suíte completa em execução"
+node "$SKILL_ROOT/scripts/run-meta.mjs" event --dir "$OUT" --kind tests --state failed --text "Suíte completa: 2 testes falharam"
+```
+
+`--kind`: run, step, task, progress, tests, coverage, review, hook, ui, gate, worktree, score, ci.
+`--state`: started, done, failed, blocked, waived, info. `--detail`, `--task`, `--id` e `--by` são opcionais.
+Um `started` de tests, ui, review, ci ou worktree fica em "Acontecendo agora" até o desfecho, por no
+máximo três horas. Início e fim se casam por `--kind` e `--id`: com trabalhos do mesmo tipo em
+paralelo, dê um `--id` a cada um (`wt-1`, `wt-2`; em revisão, o eixo: `spec`, `standards`,
+`correctness`). `info` não encerra nada, e `stamp` já conta como
+desfecho. A suíte final dispensa `--id` (vale `suite`); os testes de contrato usam `contratos`. O evento é informativo: não prova
+nada, não muda task nem pontuação, e fica fora do selo. Não ponha segredo nem saída de comando no texto.
+
+A página aberta confere a cada cinco segundos o arquivo `report-version.js`, ao lado do HTML, e só
+recarrega quando há novidade. Conserva aba, filtros, blocos abertos e posição, e espera quem está
+digitando ou selecionando texto. Funciona abrindo o arquivo direto, sem servidor. Se o HTML for
+copiado sem o `report-version.js`, a página relê a si mesma a cada minuto.
+
+A página não calcula se a run pode fechar: a lista "Para fechar a run" segue o `score.mjs`, e todo
+impedimento dele aparece nela.
+
+## Monitor periódico
+
+O monitor é a rede de segurança: cobre arquivos do pack alterados sem passar pelos scripts.
 
 Esta é uma subtarefa operacional do Oracle durante uma run ativa. Ela não é uma
 entrega do SDD e não entra no denominador de tasks concluídas. A geração é imediata,
@@ -101,9 +147,8 @@ um prompt, preparar o registro ou executar uma única captura.
 ## Registrar o que cada task fez
 
 O Oracle aplica resultados dos implementers conforme chegam. `TASKS.json` é o estado
-validado. `run-meta init`, `task`, `step`, `sync` e `close` também atualizam o HTML,
-sem esperar o timer. Arquivos de review, testes e demais dados entram na próxima
-leitura periódica, ou em um build explícito.
+validado. Arquivo do pack escrito à mão, sem `stamp`, entra na próxima leitura periódica,
+ou em um build explícito.
 
 Cada implementer registra andamento parcial ao iniciar, após um marco relevante,
 ao encontrar impedimento e antes de esperar uma operação longa. Se houver trabalho
@@ -192,7 +237,5 @@ o estado. Regenerar HTML ou atualizar registros do monitor não muda o selo do p
 node "$SKILL_ROOT/scripts/build-report.mjs" --dir "$OUT"
 ```
 
-Enquanto o monitor estiver ativo, o HTML relê o arquivo a cada minuto quando a página
-estiver visível e o leitor não estiver editando os filtros. Preserva aba, filtros e
-cards abertos. Uma captura atrasada mostra aviso de desatualização. O botão “Atualizar
-agora” também permite reler o arquivo. Isso não reexecuta testes nem consulta serviços.
+Com o monitor ativo, uma captura atrasada mostra aviso de desatualização. O botão “Atualizar”
+relê o arquivo; não reexecuta testes nem consulta serviços.

@@ -13,6 +13,7 @@ import {
   captureEvidence,
   attachEvidence,
   artifactIdentity,
+  PACK_LOCK_WAIT_MS,
 } from './state-io.mjs';
 import { scorePack, renderTasksMd } from './score.mjs';
 import { mergeAuthors, saveBaseline } from './final-review.mjs';
@@ -20,6 +21,7 @@ import { buildArchMapFromAtlas } from './hooks.mjs';
 import { STEPS, STEP_STATUS } from './steps.mjs';
 import { refreshAfterMutation } from './build-report.mjs';
 import { redactPack, redactValue } from './redact.mjs';
+import { appendEvent, stepEvent, taskEvent, resultEvent, EVENT_KINDS, EVENT_STATES } from './events.mjs';
 export { STEPS, STEP_STATUS } from './steps.mjs';
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -42,11 +44,13 @@ function syncTasks(dir) {
 export function recordStep(dir, step, status, { note, now = new Date() } = {}) {
   if (!STEPS.includes(step)) throw new Error(`unknown step ${step}`);
   if (!STEP_STATUS.includes(status)) throw new Error(`unknown status ${status}`);
+  let event = null;
   const result = withPackLock(dir, () => {
     const meta = readJson(metaFile(dir), {}),
       at = now.toISOString();
     meta.steps ||= {};
     const cur = meta.steps[step] || {};
+    if (cur.status !== status || (note && cur.note !== note)) event = stepEvent(step, status, note);
     cur.started_at ||= at;
     cur.status = status;
     if (status === 'in_progress') delete cur.finished_at;
@@ -58,8 +62,8 @@ export function recordStep(dir, step, status, { note, now = new Date() } = {}) {
     meta.status = 'in_progress';
     writeJson(metaFile(dir), meta);
     return meta;
-  });
-  refreshAfterMutation(dir);
+  }, PACK_LOCK_WAIT_MS);
+  refreshAfterMutation(dir, event);
   return result;
 }
 export function initRun(
@@ -135,10 +139,11 @@ export function initRun(
           }),
   );
   writeJson(path.join(dir, 'tracking.json'), { files: [], reason: null });
-  refreshAfterMutation(dir);
+  refreshAfterMutation(dir, { kind: 'run', state: 'started', text: `Run iniciada em ${branch}` });
   return { dir, meta };
 }
 export function updateTask(dir, result) {
+  let event = null;
   const applied = withPackLock(dir, () => {
     const doc = readJson(path.join(dir, 'TASKS.json'));
     if (!Array.isArray(doc?.tasks)) throw new Error('TASKS.json missing');
@@ -169,6 +174,7 @@ export function updateTask(dir, result) {
     for (const [key, same] of [['files', (x) => x], ['commits', (x) => x?.sha ?? x]])
       if (Array.isArray(patch[key]) && Array.isArray(row[key]))
         patch[key] = [...row[key].filter((old) => !patch[key].some((n) => same(n) === same(old))), ...patch[key]];
+    const before = { ...row };
     Object.assign(row, patch, { version: (row.version || 0) + 1 });
     writeJson(path.join(dir, 'TASKS.json'), doc);
     syncTasks(dir);
@@ -176,13 +182,14 @@ export function updateTask(dir, result) {
     meta.status = 'in_progress';
     meta.updated_at = new Date().toISOString();
     writeJson(metaFile(dir), meta);
+    event = taskEvent(before, row);
     return row;
-  });
-  refreshAfterMutation(dir);
+  }, PACK_LOCK_WAIT_MS);
+  refreshAfterMutation(dir, event);
   return applied;
 }
 export function stampFile(dir, file, snapshot) {
-  return withPackLock(dir, () => {
+  const stamped = withPackLock(dir, () => {
     if (!snapshot) throw new Error('snapshot captured before verification is required');
     const target = within(dir, file),
       doc = readJson(target);
@@ -193,12 +200,24 @@ export function stampFile(dir, file, snapshot) {
     const stamped = attachEvidence(dir, doc, snapshot);
     writeJson(target, stamped);
     return stamped;
-  });
+  }, PACK_LOCK_WAIT_MS);
+  refreshAfterMutation(dir, () => resultEvent(path.relative(path.resolve(dir), within(dir, file)), stamped));
+  return stamped;
 }
 export function closeRun(dir) {
+  let refused = null;
+  try {
+    return sealRun(dir, (blockers) => { refused = blockers; });
+  } catch (e) {
+    if (refused) refreshAfterMutation(dir, { kind: 'run', state: 'blocked', text: `Fechamento recusado: ${refused.length} pendência(s)` });
+    throw e;
+  }
+}
+function sealRun(dir, onRefused) {
   const closed = withPackLock(dir, () => {
     const result = scorePack(dir);
     writeJson(path.join(dir, 'score.json'), result);
+    if (!result.closable) onRefused(result.blockers);
     if (!result.closable) throw new Error(result.blockers.map((b) => b.reason).join('\n'));
     syncTasks(dir);
     const meta = readJson(metaFile(dir)),
@@ -225,8 +244,8 @@ export function closeRun(dir) {
     result.redacted_files = redacted;
     writeJson(path.join(dir, 'score.json'), result);
     return result;
-  });
-  refreshAfterMutation(dir);
+  }, PACK_LOCK_WAIT_MS);
+  refreshAfterMutation(dir, { kind: 'run', state: 'done', text: 'Run fechada: todas as verificações passaram' }, { closing: true });
   return closed;
 }
 if (path.basename(process.argv[1] || '') === 'run-meta.mjs') {
@@ -249,7 +268,7 @@ if (path.basename(process.argv[1] || '') === 'run-meta.mjs') {
           2,
         ),
       );
-    else if (cmd === 'adopt')
+    else if (cmd === 'adopt') {
       withPackLock(dir, () => {
         const meta = readJson(metaFile(dir), {});
         meta.run_id ||= randomUUID();
@@ -258,8 +277,17 @@ if (path.basename(process.argv[1] || '') === 'run-meta.mjs') {
         meta.status = 'in_progress';
         writeJson(metaFile(dir), meta);
         console.log('adopted; rerun verification before stamping legacy artifacts');
-      });
-    else if (cmd === 'step')
+      }, PACK_LOCK_WAIT_MS);
+      refreshAfterMutation(dir, { kind: 'run', state: 'started', text: 'Run retomada: as verificações precisam ser refeitas' });
+    } else if (cmd === 'event') {
+      const event = { kind: arg('kind'), state: arg('state', 'info'), text: arg('text', ''), detail: arg('detail'), task: arg('task'), id: arg('id'), by: arg('by') };
+      if (!EVENT_KINDS.includes(event.kind) || !EVENT_STATES.includes(event.state) || !event.text.trim())
+        throw new Error(`usage: event --kind ${EVENT_KINDS.join('|')} --state ${EVENT_STATES.join('|')} --text "..." [--detail] [--task] [--id] [--by]`);
+      const saved = appendEvent(dir, event);
+      if (!saved) throw new Error('evento não gravado: a run precisa estar aberta e identificada');
+      refreshAfterMutation(dir);
+      console.log(JSON.stringify(saved));
+    } else if (cmd === 'step')
       console.log(
         JSON.stringify(
           recordStep(dir, arg('step', ''), arg('status', ''), { note: arg('note', '') }).steps,
@@ -270,12 +298,13 @@ if (path.basename(process.argv[1] || '') === 'run-meta.mjs') {
     else if (cmd === 'task')
       console.log(JSON.stringify(updateTask(dir, readJson(path.resolve(arg('result', '')))), null, 2));
     else if (cmd === 'sync') {
-      withPackLock(dir, () => syncTasks(dir));
+      withPackLock(dir, () => syncTasks(dir), PACK_LOCK_WAIT_MS);
       refreshAfterMutation(dir);
     }
     else if (cmd === 'snapshot') {
       const snapshot = captureEvidence(dir);
       writeJson(within(dir, arg('file', 'validation-start.json')), snapshot);
+      refreshAfterMutation(dir, { kind: 'tests', state: 'info', text: 'Código congelado para a verificação', detail: snapshot.head ? snapshot.head.slice(0, 8) : '' });
       console.log(JSON.stringify(snapshot));
     } else if (cmd === 'stamp')
       console.log(
@@ -290,7 +319,7 @@ if (path.basename(process.argv[1] || '') === 'run-meta.mjs') {
         ),
       );
     else if (cmd === 'close') console.log(JSON.stringify(closeRun(dir), null, 2));
-    else throw new Error('usage: run-meta.mjs init|adopt|step|task|sync|snapshot|stamp|close');
+    else throw new Error('usage: run-meta.mjs init|adopt|step|task|event|sync|snapshot|stamp|close');
   } catch (e) {
     console.error(e.message);
     process.exit(1);

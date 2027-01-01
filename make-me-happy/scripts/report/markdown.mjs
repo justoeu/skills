@@ -31,6 +31,8 @@ export function slugify(text, used) {
 }
 
 function safeHref(url) {
+  // O navegador ignora caracteres de controle ao ler o esquema: `\u0001javascript:` executaria.
+  if (/[\u0000-\u001f\u007f]/.test(url)) return null;
   const u = url.trim();
   if (/^(https?:|mailto:)/i.test(u)) return u;
   if (/^[a-z][a-z0-9+.-]*:/i.test(u)) return null; // javascript:, data:, …
@@ -81,7 +83,7 @@ const listRe = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
 /**
  * @returns {{ html: string, toc: Array<{level:number,id:string,text:string}> }}
  */
-export function renderMarkdown(src, { idPrefix = '', headingOffset = 0 } = {}) {
+export function renderMarkdown(src, { idPrefix = '', headingOffset = 0, nested = false } = {}) {
   const lines = String(src ?? '').replace(/\r\n?/g, '\n').split('\n');
   const out = [];
   const toc = [];
@@ -143,7 +145,7 @@ export function renderMarkdown(src, { idPrefix = '', headingOffset = 0 } = {}) {
       flushPara();
       const buf = [];
       while (i < lines.length && /^\s*>/.test(lines[i])) buf.push(lines[i++].replace(/^\s*>\s?/, ''));
-      out.push(`<blockquote>${renderMarkdown(buf.join('\n'), { idPrefix: `${idPrefix}q${i}-` }).html}</blockquote>`);
+      out.push(`<blockquote>${renderMarkdown(buf.join('\n'), { idPrefix: `${idPrefix}q${i}-`, nested: true }).html}</blockquote>`);
       continue;
     }
     const li = line.match(listRe);
@@ -189,5 +191,13 @@ export function renderMarkdown(src, { idPrefix = '', headingOffset = 0 } = {}) {
     i++;
   }
   flushPara();
-  return { html: out.join('\n'), toc };
+  // Link para outra seção do documento: os títulos ganham prefixo, o link também. Sem destino, fica só o texto.
+  if (nested) return { html: out.join('\n'), toc };
+  const html = out.join('\n').replace(/<a href="#([^"]*)" rel="noopener">(.*?)<\/a>/g, (_, target, label) => {
+    let title = target;
+    try { title = decodeURIComponent(target); } catch { /* fica como veio */ }
+    const id = [target, slugify(title, new Set())].find((x) => used.has(x));
+    return id ? `<a href="#${idPrefix}${id}">${label}</a>` : label;
+  });
+  return { html, toc };
 }

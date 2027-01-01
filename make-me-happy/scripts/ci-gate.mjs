@@ -110,7 +110,12 @@ export function ciStatus(dir, current) {
 /** Pack selado: o que foi conferido no fechamento, sem reavaliar. null = run anterior a esta etapa. */
 export function ciHistory(dir) {
   const doc = readJson(path.join(dir, CI_FILE), null);
-  if (!doc) return null;
+  if (!doc) {
+    // Sem ci.json: a decisão do usuário está em run-meta e o motivo da dispensa, na pontuação do fechamento.
+    const choice = readJson(path.join(dir, 'run-meta.json'), {})?.ci;
+    const reason = choice?.push === false ? `sem push nesta run, por decisão do usuário: ${choice.reason}` : readJson(path.join(dir, 'score.json'), {})?.ci?.reason;
+    return reason ? { ok: true, historical: true, required: false, status: null, sha: null, url: null, waiver: null, reason, reasons: [] } : null;
+  }
   return { ok: true, historical: true, required: doc.status !== 'not-required', status: doc.status, sha: doc.sha, url: doc.url || null, waiver: doc.waiver || null, reason: doc.note, reasons: [] };
 }
 

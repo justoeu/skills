@@ -10,7 +10,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { writeJson, readJson, withPackLock, digest, MAX_OUTPUT } from './state-io.mjs';
+import { writeJson, readJson, withPackLock, withWorktreesLock, digest, MAX_OUTPUT, PACK_LOCK_WAIT_MS } from './state-io.mjs';
+import { publishEvent } from './events.mjs';
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -138,7 +139,7 @@ function protectedTarget(repo, name) {
 }
 function saveState(state) {
   if (!outDir) throw new Error('--out required for recoverable worktree operations');
-  writeJson(path.join(outDir, 'worktrees.json'), state);
+  withPackLock(outDir, () => writeJson(path.join(outDir, 'worktrees.json'), state), 4 * PACK_LOCK_WAIT_MS);
 }
 // Estado da conversa: muda depois do commit do pack e não é trabalho a preservar.
 const SLACK_STATE_RE = /(?:^|\/)docs\/impl\/make-me-happy\/.+\/(?:slack\.json|\.slack-lock)/;
@@ -288,7 +289,7 @@ function cmdMerge() {
     throw new Error(`refusing protected or missing merge target '${into}'`);
   if (state.into && into !== state.into) throw new Error('merge target differs from recorded into');
   const testCmd = arg('test-cmd', meta.test_cmd || '');
-  const pending = taskRows().some((t) => t.worktree === index && t.status !== 'DONE');
+  const tested = testCmd ? 'com testes passando' : 'sem comando de teste configurado';
   if (fs.existsSync(slice.dir)) {
     cleanTree(slice.dir, state);
     const head = gitOk(['rev-parse', 'HEAD'], slice.dir);
@@ -310,12 +311,20 @@ function cmdMerge() {
   runTestCmd(testCmd, repo, 'tests failed after integration; slice preserved for repair');
   cleanTree(repo, state, true);
   slice.integration_validated = true;
-  slice.merged = !pending;
-  slice.partial_merge = pending;
-  saveState(state);
-  if (pending) {
-    console.log(`partially merged slice ${index}; pending tasks keep the worktree`);
-    return;
+  // A suíte demora e o executor continua: tasks e commits valem como estão agora, lidos e gravados sob o
+  // mesmo lock. Commit posterior a tested_head não foi testado nem integrado.
+  const { pending, moved } = withPackLock(outDir, () => {
+    const tip = git(['rev-parse', '--verify', '-q', `refs/heads/${slice.branch}`], repo).stdout.trim();
+    const moved = !!tip && tip !== slice.tested_head && git(['merge-base', '--is-ancestor', tip, into], repo).status !== 0;
+    const pending = taskRows().some((t) => t.worktree === index && t.status !== 'DONE');
+    slice.merged = !pending && !moved;
+    slice.partial_merge = !slice.merged;
+    writeJson(path.join(outDir, 'worktrees.json'), state);
+    return { pending, moved };
+  }, 4 * PACK_LOCK_WAIT_MS);
+  if (pending || moved) {
+    console.log(`partially merged slice ${index}; ${moved ? 'new commits arrived during the tests, run merge again' : 'pending tasks keep the worktree'}`);
+    return `Worktree ${index} integrada em parte, ${tested}: ${moved ? 'há commits novos a integrar' : 'restam tasks'}`;
   }
   if (fs.existsSync(slice.dir)) {
     cleanTree(slice.dir, state);
@@ -329,6 +338,7 @@ function cmdMerge() {
   saveState(state);
   dropEmptyWorktreesRoot(repo);
   console.log(`merged ${slice.branch} into ${into} and removed worktree`);
+  return `Worktree ${index} integrada, ${tested}`;
 }
 
 /** Todos os checkouts do repo, começando pelo informado. O pack só existe no do Oráculo. */
@@ -471,11 +481,27 @@ if (path.basename(process.argv[1] || '') === 'worktrees.mjs') {
     console.error('usage: worktrees.mjs add|merge|remove|verify-clean|list');
     process.exit(2);
   }
+  const n = arg('index', ''), job = `${action}${n && `-${n}`}`;
+  let started = false;
   try {
     if (['add', 'merge', 'sync', 'remove'].includes(action) && outDir)
-      withPackLock(outDir, () => cmds[action]());
+      {
+        withWorktreesLock(outDir, () => {
+          started = true;
+          publishEvent(outDir, { kind: 'worktree', state: 'started', id: job, text: {
+            add: 'Criando worktrees', merge: `Integrando a worktree ${n}`, sync: `Atualizando a worktree ${n}`, remove: 'Removendo worktrees',
+          }[action] + (action !== 'remove' && arg('test-cmd', meta.test_cmd || '') ? ' e rodando os testes' : '') });
+          const text = cmds[action]();
+          publishEvent(outDir, { kind: 'worktree', state: 'done', id: job, text: text || {
+            add: 'Worktrees criadas', sync: `Worktree ${n} atualizada com o que já foi integrado`, remove: 'Worktrees removidas',
+          }[action] });
+        }, PACK_LOCK_WAIT_MS);
+      }
     else cmds[action]();
   } catch (e) {
+    // Recusado porque outra operação está em curso: o desfecho é dela.
+    if (started)
+      publishEvent(outDir, { kind: 'worktree', state: 'failed', id: job, text: `Worktrees: ${action} não concluiu`, detail: String(e.message || e).split('\n')[0] });
     console.error(e.message || e);
     process.exit(1);
   }
