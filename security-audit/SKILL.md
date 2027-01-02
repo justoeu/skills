@@ -3,7 +3,7 @@ name: security-audit
 description: Security guidance and vulnerability review for codebases, APIs, services, CLI tools, libraries, and daemons. Use for security questions, focused reviews, vulnerability research, security audits, pen tests, or the security review of one change (a diff, branch, merge request, or pull request, in a session or in CI). Run a full audit only for explicit codebase audit or pen-test requests, full/comprehensive/end-to-end reviews, or requested report artifacts. Not for general code quality, performance, or architecture audits (deep-audit, ultra-deep-audit), or for a request limited to rate limits and quotas (abuse-audit) or to SSRF, CSRF, and SQL injection (ssrf-csrf-sqli-check).
 license: MIT. Based on cloudflare/security-audit-skill; see LICENSE and UPSTREAM.md
 metadata:
-  version: 1.1.0
+  version: 1.1.1
   upstream: cloudflare/security-audit-skill@ff8913c
 ---
 

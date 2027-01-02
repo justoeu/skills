@@ -21,6 +21,8 @@ contribuidores do projeto. Este repositório não é afiliado à Cloudflare nem 
   (`Access control`), `HUNTING.md`, `SKILL.md`, `UNIT-REVIEW.md`, `VALIDATION-AND-REPORTING.md`, `unit-review/candidate-rules.md`,
   `unit-review/verify.md`, `diff-review/instructions.md` e `diff-review/verify.md`. O
   `diff-review/instructions.host.md` é gerado: rode `node diff-review/build-packet.cjs --write-host-instructions`.
+- `delegate/run-agents.cjs` e o teste dele: nome único para o arquivo de prompt de `--harness command`. No commit
+  incorporado, dois agentes iniciados no mesmo milissegundo usavam o mesmo arquivo.
 - `LICENSE`: cópia da licença que fica na raiz do upstream.
 
 Os demais arquivos são idênticos ao commit acima. Não os edite aqui: proponha a correção no upstream
