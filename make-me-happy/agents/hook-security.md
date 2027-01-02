@@ -25,6 +25,16 @@ diff é o escopo):
    — *quem alcança, quantas vezes, quanto custa cada vez?* Sem as três respostas
    (authn, rate limit/cota, custo por chamada), é finding `high`.
 
+7. **ID interno em URL** ([regra](../catalogs/id-in-url.md)): toda rota, tela, link, redirecionamento ou e-mail que
+   o diff cria ou altera com ID de usuário, conta, tenant, registro ou navegação é finding `high`, com
+   `"rule": "id-in-url"`. Login, checagem de dono, UUID da chave, rota de administrador e padrão do repo não
+   descartam. Liste todas as URLs do diff. Não é finding: `/me`, segmento fixo, página, slug de conteúdo público,
+   referência pública aleatória, ID emitido por terceiro na URL dele, teste. Rota que já
+   existia igual na base vai no `summary` como sugestão, também quando a linha foi movida, o arquivo renomeado ou só o
+   handler mudou: compare com as linhas removidas. Link, tela, redirecionamento ou e-mail novo com ID é finding, mesmo
+   apontando para rota antiga. O `summary` sempre diz o resultado desta conferência (`ID em URL: …`), também sem achado. Só fecha com correção ou waiver do usuário; se a spec traz
+   `Decisão do usuário: manter ID em URL em <rota>`, registre `info` só para aquela rota.
+
 Achados de runner (semgrep/CodeQL/gitleaks) e de skills parceiras
 (`abuse-audit`, `ssrf-csrf-sqli-check`) chegam pelo Oracle: incorpore como
 findings com `source` citado — não re-auditte o que já veio com evidência.
@@ -33,6 +43,7 @@ findings com `source` citado — não re-auditte o que já veio com evidência.
 
 - Diff command + commit list + `$OUT/hooks/diff-facts.json` (routes touched, migrations)
 - Rotas/endpoints novos detectados + resultado de runners/skills quando houver
+- `catalogs/id-in-url.md`
 - SDD (auth era exigência? `spec_ref` resolve)
 
 ## Verdict

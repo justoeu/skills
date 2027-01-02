@@ -109,6 +109,10 @@ project-gates e tracking têm sua própria etapa de conclusão; OPEN impede fech
 final. A [revisão final](final-review.md) vem depois deles e também precisa de evidência atual. Run
 aberta antes da 1.15 passa a exigi-la; pack já selado continua válido sem ela. O [CI remoto](ci-watch.md)
 segue a mesma regra desde a 1.16.
+Run aberta antes da 1.18: ao retomar, confira payloads, tasks e URLs do diff contra
+[id-in-url](../catalogs/id-in-url.md). Corrija as novas que têm ID interno e pergunte só quando a
+spec ou um padrão documentado pede o ID. Depois refaça o hook security, e a revisão
+final se já ocorreu, mesmo com carimbo válido: o prompt antigo não conhecia a regra.
 Pode entregar relatório parcial honesto quando uma dependência externa impede
 concluir, preservando a run para retomada.
 

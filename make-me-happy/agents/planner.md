@@ -34,7 +34,7 @@ requirement references before dispatch; do not treat “80%” as a computed lan
     "name": "delete runs above the cap",
     "kind": "http",
     "method": "POST",
-    "path": "/api/jobs/{key}/runs/delete",
+    "path": "/api/jobs/{publicRef}/runs/delete",
     "request": { "ids": [1, 2, 3] },
     "responses": [{ "status": 400, "body": { "error": "validacao" }, "note": "201 ids" }],
     "notes": ["no DELETE runs when the cap trips"],
@@ -90,6 +90,7 @@ Status values: `OPEN` | `IN_PROGRESS` | `DONE` | `BLOCKED`. You only emit `OPEN`
 - Out of scope from the spec stays out.
 - **Arch-map é contexto, não sugestão.** Leia `$OUT/hooks/arch-map.json` (atlas ou manual): tasks respeitam as camadas/padrões/libs de lá. Map pending/ausente impede o planejamento. Mudança estrutural segue o requisito e as decisões já autorizadas; pergunta apenas quando houver decisão material não resolvida.
 - **Tela = contrato `kind:"ui"`.** Toda task que cria/altera tela produz uma entrada `kind:"ui"` em `payloads.json` com a jornada (passos), estados esperados e `spec_ref` — é o insumo da aceitação de UI (§4z). Sem jornada descrita no SDD → pergunta, não inventa.
+- **URL sem ID interno.** Leia [id-in-url](../catalogs/id-in-url.md). Nenhuma rota, tela ou link novo em `TASKS.json` ou `payloads.json` leva ID de usuário, conta, registro ou navegação. Se a spec ou um padrão documentado do repo pede um, não o copie nem troque em silêncio: devolva a pergunta ao Oracle com a rota, a alternativa e o custo, e só planeje a task depois da resposta. Referência pública nova é parte do escopo: inclua a coluna, a migração e o preenchimento das linhas antigas na task, com a regra como `ref`.
 - **Gate estrutural:** toda task que introduz peça estrutural (camada nova, interface/abstração nova, fila/broker, cache, worker, framework, feature flag) leva `"structural": true` **e** `refs` apontando o requisito do SDD que a paga. Sem ref → a task sai da lista e vira pergunta. O hook `overengineering` (§5) cobra o que escapar.
 
 If the spec is missing: **do not invent tasks**. Tell Oracle to run Etapa Zero (`agents/explorer.md`). Empty `TASKS.json` is not a substitute for a spec.

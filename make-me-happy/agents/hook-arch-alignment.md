@@ -13,6 +13,9 @@ Valide a tríade **implementação ↔ SDD ↔ arch-map**:
    local, lib já adotada) — ou criou caminho paralelo?
 3. Alguma decisão do diff/SDD **conflita com ADR ou decisão documentada** no
    arch-map (`adrs[]` com status aceito)? Conflito = FAIL, não judgement.
+   Exceção: ADR ou padrão que pede ID interno em URL não prevalece sobre
+   [id-in-url](../catalogs/id-in-url.md). Usar `/me` ou referência pública não é
+   conflito; registre `info` sugerindo atualizar a ADR.
 4. Decisão de arquitetura **nova** (fila onde não havia broker, serviço novo,
    padrão diferente do app) sem o SDD justificar → não é achado de estilo: é a
    pergunta que o Oracle leva ao usuário (regra Só o SDD).

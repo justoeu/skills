@@ -42,3 +42,19 @@ test('links relativos dos documentos apontam para arquivos e seções que existe
       }
     }
 });
+
+test('a regra de ID em URL chega a quem planeja, escreve, confere e revisa', () => {
+  for (const file of ['SKILL.md', 'agents/explorer.md', 'agents/planner.md', 'agents/implementer.md', 'agents/hook-security.md', 'agents/hook-arch-alignment.md', 'agents/spec-reviewer.md', 'references/language-baselines.md', 'references/lifecycle.md'])
+    assert.match(read(file), /catalogs\/id-in-url\.md/, file);
+  // Exemplo com ID na rota ensina o contrário da regra.
+  for (const file of ['agents/planner.md', 'references/task-writing.md']) assert.doesNotMatch(read(file), /\/\{(id|key|\w+Id)\}/, file);
+  // O revisor final só enxerga o próprio pacote: a regra precisa estar inteira no papel dele.
+  const final = read('agents/final-reviewer.md');
+  assert.match(final, /ID interno é achado `high`/);
+  // Sem a mesma frase nos três, a exceção dada pelo usuário não é reconhecida.
+  for (const file of ['catalogs/id-in-url.md', 'agents/hook-security.md', 'agents/final-reviewer.md'])
+    assert.ok(read(file).includes('Decisão do usuário: manter ID em URL em <rota>'), file);
+  // A retomada reconhece run antiga pela falta desta conferência no summary do hook.
+  assert.match(read('agents/hook-security.md'), /`summary` sempre diz o resultado desta conferência/);
+  assert.match(read('SKILL.md'), /não cita a conferência de ID em URL/);
+});

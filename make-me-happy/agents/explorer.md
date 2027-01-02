@@ -33,7 +33,8 @@ Depois, só o que o kind precisa. Uma pergunta de cada vez. Não invente a respo
 
 - O que passa a existir que hoje não existe?
 - Quem usa (ator / sistema)?
-- Contrato visível (API, UI, CLI, evento): entrada e saída, se houver
+- Contrato visível (API, UI, CLI, evento): entrada e saída, se houver. Proponha as URLs já sem ID interno
+  ([regra](../catalogs/id-in-url.md)): `/me` ou referência pública
 - **Tela nova ou alterada?** Descreva a **jornada** (passos do usuário), os estados
   (vazio, erro, carregando) e o **padrão de referência** (design system do repo ou
   tela irmã) — é isso que o Motorista (§4z) vai dirigir e conferir em runtime
