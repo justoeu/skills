@@ -43,6 +43,7 @@ Verify that a caller cannot do something outside its authority. Go beyond checki
 - Are there endpoints that gate on authentication but forget authorization?
 - Does the same resource have multiple access paths with inconsistent checks?
 - What about bulk/batch/export/import operations — do they enforce per-item permissions?
+- Which routes, pages, links, redirects, and deep links hold an internal identifier (user, account, tenant, record, navigation target) in the path, query, or fragment? List each one: the rule `ID_IN_URL` makes each a finding, also when the ownership check is correct.
 
 For complex access models, split into separate agents for auth bypass vs authorization logic.
 

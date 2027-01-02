@@ -46,6 +46,27 @@ Os formatos dos packs são diferentes: não copie registros de um para o outro.
   revisor: avise o usuário antes de enviar um projeto com segredos no código.
 - Achado de segredo no código registra arquivo, linha e tipo. O valor não vai para prompt, relatório ou chat.
 
+## IDs em URL
+
+Regra do dono, e a que mais contraria o costume: todo ID interno exposto em URL é criticado, mesmo com login,
+com checagem de dono correta ou com UUID. Vale para usuário, conta, tenant, registro e navegação, em path,
+query ou fragmento. O texto que os agentes recebem é a parte `ID_IN_URL` de `prompt-parts.md`, com severidade,
+exceções e correção; edite só lá.
+
+- Liste todas as rotas, não uma amostra. Comece pela tabela de rotas do servidor e pelo roteador do cliente, e
+  depois procure quem monta links: navegação, redirecionamento, e-mail, notificação e deep link.
+- Todo relatório tem uma seção "IDs em URL" com rota, arquivo e linha, tipo do ID, severidade e correção. Sem
+  nenhum caso, diga quais roteadores foram lidos.
+- Há um achado por arquivo, com todas as rotas dele: achados próximos da mesma categoria são juntados pelo
+  script, e as rotas do segundo se perderiam.
+- Projeto já auditado antes da versão 1.1.0: rode a primeira auditoria com esta regra sem `--stale-only`. O
+  planner pula os arquivos sem mudança, e as rotas antigas nunca seriam relidas.
+- Na auditoria em seis fases, o registro só é `confirmed` com execução local. Sem ela, ele fica como
+  `needs_validation` no JSON, e a seção acima traz a severidade da regra.
+- Tirar o ID da URL não substitui a autorização: sem checagem de dono, são dois achados.
+- Em projeto já publicado, a correção muda contrato. Proponha a migração: a rota nova primeiro, depois a
+  antiga sai. Não mande quebrar links existentes sem aviso.
+
 ## Saída
 
 - Escreva os artefatos fora do repositório auditado, no diretório que o `SKILL.md` define, e informe o

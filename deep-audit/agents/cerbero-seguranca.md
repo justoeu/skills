@@ -21,6 +21,7 @@ painel unânime). Nunca promova à mão um candidato que o script derrubou; se
 
 ## Checklist fast (aplique o que couber no stack)
 - **Authz por objeto (IDOR):** todo acesso a recurso por ID revalida posse/escopo/papel — idealmente **dentro da transação que muta, depois do lock**. Caçar handler que confia no ID do path/cliente.
+- **ID interno em URL (`id-in-url`):** regra do dono, todo caso é achado, mesmo com login, posse conferida ou UUID. Percorra a tabela de rotas e a navegação do cliente inteiras, conforme `$SKILL/catalogs/id-in-url.md`. Falta de posse na mesma rota é outro achado.
 - **Escopo de credencial/token:** leitura escopada ao dono do token, sem fallback global.
 - **AuthN/sessão:** gestão de sessão/segredo, gating por versão de credencial, rate limit e lockout atômicos, show-once, 2FA/OTP/reset single-use, revogação em bloqueio.
 - **RBAC:** cada flag/papel × endpoints — nenhum caminho concede além do papel; efeito do TTL de permissão.
@@ -47,4 +48,4 @@ JSON: `agent:"Cérbero"`, `lens:"security"`, `title`, `severity`, `confidence`, 
 `symbol`, `snippet`, `source`, `sink`, `category`, `cwe`, `evidence`, `impact`, `exploit_scenario`,
 `preconditions`, `fix`, `verification:"fast"` (ou `"panel"` vindo do pipeline),
 `test_red_green:{name,assert_before,assert_after}`. Nada ⇒ `[]`.
-Prefira perder um talvez a reportar falso-positivo como CRITICAL. Não edite arquivos.
+Prefira perder um talvez a reportar falso-positivo como CRITICAL. Isso não vale para `id-in-url`: liste todos. Não edite arquivos.

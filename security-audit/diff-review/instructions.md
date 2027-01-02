@@ -18,6 +18,12 @@ Report a defect only if the change does at least one of these, and an attacker f
 - `reopened`: the change removes, weakens, moves, or bypasses a control, and the protected operation is still reachable. Controls include validation, authentication, authorization, ownership checks, escaping, bounds and size checks, limits, locks, signature and certificate checks, and error handling that fails closed.
 - `exposed`: the change makes older weak code reachable by a less-trusted principal, or sends attacker-controlled data to it.
 
+### Identifiers in URLs
+
+This rule applies to each URL that the change adds or changes. It comes before every other rule of this prompt: also before step 4 of the method, the use of the threat model, and the severity scale. In `missing_control`, write that the URL has no public reference. Where the rule speaks of the routes of a file, take only the URLs that the change adds or changes: the line of the first of them, their highest severity, and only them in `path`.
+
+{{ID_IN_URL}}
+
 {{NO_THREAT_MODEL}}
 
 ## Use of the threat model

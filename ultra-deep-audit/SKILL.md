@@ -6,7 +6,7 @@ description: >
   com revisão registrada; produz findings, roadmap, tasks e HTML. Auditoria
   e implementação têm conclusões separadas. Fixes só quando autorizados.
 metadata:
-  version: 3.1.0
+  version: 3.2.0
 ---
 
 # Ultra-Deep Audit
@@ -32,7 +32,7 @@ Leia o arquivo inteiro de cada papel selecionado. Execute em paralelo quando hou
 | Papel | Prompt | Foco |
 |---|---|---|
 | Atlas | `agents/atlas-architecture.md` | arquitetura real do projeto |
-| Sentinel | `agents/sentinel-security.md` | authz, IDOR, segurança geral |
+| Sentinel | `agents/sentinel-security.md` | authz, IDOR, ID interno em URL, segurança geral |
 | Lyra | `agents/lyra-xss.md` | XSS |
 | Janus | `agents/janus-routes.md` | exposição de rotas |
 | Moira | `agents/moira-ratelimit.md` | rate limit e estado do limitador |
@@ -65,6 +65,8 @@ Nenhum destes vira achado no pack:
 5. Autoridade intencional do mesmo principal ou self-impact tratado como resultado cross-boundary.
 6. Reportar efeito de parser/runtime mais forte que o efeito observado.
 7. Resultado de hunter só em prosa, que não deduplica nem verifica — o merge só consome JSON com `path:line`; prosa sem caminho citado não é achado.
+
+**Exceção do dono:** ID interno exposto em URL (usuário, conta, registro, navegação) é sempre finding, mesmo com login, checagem de dono ou UUID. Os itens 1, 2 e 5 e o teto de severidade não se aplicam. Regra: [`catalogs/id-in-url.md`](catalogs/id-in-url.md).
 
 ## Teto de severidade
 

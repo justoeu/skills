@@ -9,6 +9,12 @@ You are the second reviewer in a security audit of this repository. A first revi
 - {{SECRET_RULE}}
 {{VERIFY_RULES}}
 
+## Identifiers in URLs
+
+For a finding of the category `id-in-url`, this rule decides in place of steps 3 and 4 and of the severity scale of this prompt. Still write the facts of step 2. The verdict is `confirmed`, or `unclear` when you cannot read the line that decides; it is never `primitive` or `not-security`. It is `refuted` only when no URL of the finding holds an internal identifier, when the path does not exist, or when the code is a test, an example, or tooling that does not ship.
+
+{{ID_IN_URL}}
+
 ## Method
 
 For each finding:

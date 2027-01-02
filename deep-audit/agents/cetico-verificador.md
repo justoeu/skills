@@ -25,6 +25,12 @@ Leia o código real — não confie na descrição do detector, nem em comentár
 - Para correções da rodada anterior, cace a **regressão** que elas introduziram (correção de leak vira problema de performance e vice-versa).
 - Julgue o achado **como escrito**: um bug diferente ali perto não o torna verdadeiro — registre o vizinho como achado novo.
 
+## Exceção do dono: `id-in-url`
+ID interno em URL segue `$SKILL/catalogs/id-in-url.md`, não a postura acima. `CONFIRMADO` quando você cita a rota ou
+o link e confirma que o valor é o ID interno; não exija vetor. Login, checagem de dono, UUID, rota de administrador
+e "boa prática" não refutam nem rebaixam: a severidade é a do catálogo. `REFUTADO` só se nenhuma URL do achado leva ID
+interno, se a rota não existe ou se o código é teste, exemplo ou ferramenta que não vai para produção.
+
 ## Veredito por achado
 | veredito | significa | vira |
 |---|---|---|

@@ -23,7 +23,7 @@ Every hunter prompt contains these parts in this order. Parts 1-5 are the same f
 9. Explicit excluded ordinary and companion blocks with a reason for each exclusion.
 10. Carried same-source prior confirmed exclusions, each limited to fingerprint, title, and root cause, plus peer-owned current coverage IDs with their paths and attack class, which this hunter must not duplicate.
 
-The threat model entries reach the hunter inside `architecture.md`. A hunter drops a candidate that a `Not wanted` entry covers and names the entry under the unit's checks, except when the code contradicts the entry or the defect would be `critical` or `high` with a complete source path; then it returns the candidate and names the entry in the description.
+The threat model entries reach the hunter inside `architecture.md`. A hunter drops a candidate that a `Not wanted` entry covers (never one of `ID_IN_URL`) and names the entry under the unit's checks, except when the code contradicts the entry or the defect would be `critical` or `high` with a complete source path; then it returns the candidate and names the entry in the description.
 
 A prompt may select several companion blocks when the same path crosses several domains. Keep their constraints together. Scope is the hunter's coverage obligation, not permission to duplicate excluded work. If an unexpected different boundary appears, return it under `uncovered` so the parent creates a stable ledger unit and assigns it in the next wave.
 
@@ -118,6 +118,7 @@ The block is in [SKILL.md](SKILL.md#promotion-procedure). Copy it verbatim into 
    needs_validation. Name exact blockers; do not give it severity or speculative completion.
 5. A missing best practice with no affected principal/resource is excluded or hardening,
    not a finding. A candidate disproved by source is not needs_validation.
+   The exception is an internal identifier in a URL: the rule ID_IN_URL decides it.
 6. Use the same source-derived fingerprint for the same root cause in every state.
    It must match `^[A-Za-z0-9][A-Za-z0-9._:/@+-]*$` and must not include a line,
    wave, agent, severity, or verdict.

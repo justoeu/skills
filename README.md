@@ -91,6 +91,9 @@ Auditoria de **segurança** orientada a fronteiras de confiança: achado exige p
 resultado concreto. Cobre revisão de um diff, auditoria completa por unidades, threat model e auditoria em seis
 fases com reprodução em sandbox. Descreve a correção; não altera o código auditado.
 
+ID interno exposto em URL é sempre achado, mesmo com login, checagem de dono ou UUID. A regra vale também para
+`deep-audit` e `ultra-deep-audit`.
+
 Baseada em [cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill),
 Copyright (c) 2025-2026 Cloudflare, Inc., licença [MIT](security-audit/LICENSE). O que é nosso está em
 [`HARNESS.md`](security-audit/HARNESS.md); a lista completa de diferenças, em `UPSTREAM.md`.

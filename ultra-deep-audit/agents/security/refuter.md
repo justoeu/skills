@@ -29,7 +29,9 @@ TRUE_POSITIVE only if you can cite `file:line` for:
 2. dangerous operation
 3. no effective mitigation between them
 
-"Looks risky", "best practice", "maybe in some config" → FALSE_POSITIVE.
+**Category `id-in-url` (owner rule, `catalogs/id-in-url.md`)** has its own bar. TRUE_POSITIVE when you cite (1) the route or link definition, (2) that the value is the internal id, and (3) that nothing replaces it with a random public reference or the session subject. Login, an ownership check, a UUID, an admin-only route, and "best practice" do **not** refute it, in any lens. FALSE_POSITIVE only when the URL holds no internal id, the route does not exist, or the code is a test, an example, or tooling that does not ship.
+
+For every other category: "Looks risky", "best practice", "maybe in some config" → FALSE_POSITIVE.
 Cannot finish the trace in time → INCONCLUSIVE and say what blocked you. Do not turn missing evidence into a refutation.
 Do **not** invent a defense. Comments are not mitigations. "Framework probably escapes" is not enough — read whether it does.
 
