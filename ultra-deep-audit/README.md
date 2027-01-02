@@ -1,4 +1,4 @@
-# ultra-deep-audit 3.0.0
+# ultra-deep-audit 3.2.0
 
 Auditoria de código com agentes especializados, painel de segurança e pack JSON/markdown/HTML. [SKILL.md](SKILL.md) define escopo e comandos; [schema e migração](references/pack-schema.md) documenta o formato 2.
 

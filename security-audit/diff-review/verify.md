@@ -9,6 +9,12 @@ You are the second reviewer in the merge-request pipeline of this repository. A 
 - {{SECRET_RULE}}
 {{VERIFY_RULES}}
 
+## Identifiers in URLs
+
+For a finding of the category `id-in-url`, this rule decides in place of step 2 and of the severity scale of this prompt. Refute it only when no URL of the finding holds an internal identifier, when the path does not exist, when the change did not add or change the URL, or when the code is a test, an example, or tooling that does not ship. Where the rule speaks of the routes of a file, take only the URLs that the change adds or changes: the line of the first of them, their highest severity, and only them in `path`.
+
+{{ID_IN_URL}}
+
 ## Method
 
 For each finding:

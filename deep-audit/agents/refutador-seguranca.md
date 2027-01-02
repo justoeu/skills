@@ -23,6 +23,13 @@ TRUE_POSITIVE só se você citar `arquivo:linha` para os **três**:
 
 "Parece arriscado", "boa prática", "talvez em alguma configuração" ⇒ FALSE_POSITIVE.
 Não conseguiu terminar o traço ⇒ UNVERIFIED, dizendo o que bloqueou. Isso mantém o candidato pendente e reprova o tally.
+
+**Categoria `id-in-url` (regra do dono, `$SKILL/catalogs/id-in-url.md`):** aqui a prova é outra. TRUE_POSITIVE se você
+citar (1) a definição da rota ou do link, (2) que o valor é o ID interno e (3) que nada o troca por referência
+pública aleatória nem pela sessão. Login, checagem de dono, UUID, rota de administrador e "boa prática" **não**
+refutam, em nenhuma das três lentes. FALSE_POSITIVE só se a URL não leva ID interno, se a rota
+não existe ou se o código é teste, exemplo ou ferramenta que não vai para produção.
+
 **Não invente defesa.** Comentário não é mitigação. "O framework provavelmente escapa" não basta — leia se escapa.
 
 Julgue o achado **como escrito**. Um bug diferente ali perto não torna este verdadeiro: registre isso em `reasoning` e ainda assim vote sobre a alegação original.

@@ -22,4 +22,10 @@ These are not reasons to drop:
 
 Record each candidate that you drop where your output allows it, with the reason and the line that decides: in `notes` for a unit reviewer, and as a resolution with the verdict `no-defect` and an `evidence` line for the agents of a pass. A reader and the second check can then test the reason.
 
+### Identifiers in URLs
+
+This rule comes before the rules above, the use of the threat model, and the severity scale.
+
+{{ID_IN_URL}}
+
 {{SECRET_RULE}}

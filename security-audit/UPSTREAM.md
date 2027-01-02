@@ -15,8 +15,12 @@ contribuidores do projeto. Este repositório não é afiliado à Cloudflare nem 
 
 - `HARNESS.md`: como a skill se encaixa neste harness.
 - `UPSTREAM.md`: este arquivo.
-- `SKILL.md`: somente o frontmatter (`description`, `license`, `metadata`) e a seção `Harness context`.
-- `harness/`: wrapper que mantém arquivos de segredo fora dos pacotes, com o teste dele.
+- `SKILL.md`: o frontmatter (`description`, `license`, `metadata`), a seção `Harness context` e a regra abaixo.
+- `harness/`: wrapper que mantém arquivos de segredo fora dos pacotes e o teste da regra de IDs em URL.
+- Regra de IDs em URL: a parte `ID_IN_URL` em `prompt-parts.md` e as chamadas a ela em `ATTACK-CLASSES.md`
+  (`Access control`), `HUNTING.md`, `SKILL.md`, `UNIT-REVIEW.md`, `VALIDATION-AND-REPORTING.md`, `unit-review/candidate-rules.md`,
+  `unit-review/verify.md`, `diff-review/instructions.md` e `diff-review/verify.md`. O
+  `diff-review/instructions.host.md` é gerado: rode `node diff-review/build-packet.cjs --write-host-instructions`.
 - `LICENSE`: cópia da licença que fica na raiz do upstream.
 
 Os demais arquivos são idênticos ao commit acima. Não os edite aqui: proponha a correção no upstream

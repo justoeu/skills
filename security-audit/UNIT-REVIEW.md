@@ -267,6 +267,8 @@ A true statement about the code is not a finding when the attacker gains nothing
 - Only the operator, the configuration, or the calling application controls the input. Configuration counts here only when the owner who deploys the code controls it (`unit-review/candidate-rules.md`).
 - The attacker already gets the same result by a path that the design gives.
 
+An internal identifier in a URL is not in these cases. It is always a finding (prompt part `ID_IN_URL` of `prompt-parts.md`).
+
 A candidate whose missing control is in this repository and whose deciding fact is outside it (another service, a gateway, an identity provider, a consumer) is a conditional finding: a finding with `holds_if`, the outside fact (prompt part `CONDITIONAL` of `prompt-parts.md` has the rule and the severity). The reviewers, the agents of the cross-unit pass, and the checker use it. The checker judges whether the fact is plausible and can refute the finding. The final report ranks a conditional finding with the others, marks it `conditional` with `Holds if:`, and lists its fact under the facts for the owners with the finding id.
 
 ## Reviewer settings

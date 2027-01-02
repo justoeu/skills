@@ -16,6 +16,7 @@ Find **exploitable or high-confidence** security issues. Prefer false-negative c
 2. **Multi-tenant** — queries missing the repository’s actual tenant key filter/validation
 3. **JWT** — blacklist skip, NOT_SUPPORTED on auth, refresh family race
 4. **Authz of the object** — caller is allowed on the route and still reaches another subject's record. A route that should not be mounted at all belongs to **Janus**, not here.
+5. **Internal id in a URL** (`id-in-url`) — owner rule: every case is a finding, also with login, a correct ownership check, or a UUID. Read `catalogs/id-in-url.md`, walk the whole route table and the client navigation, and list every route. A missing ownership check on the same route is a separate finding. This category is yours with `SURFACE_BENCH` on or off.
 
 Do not re-hunt when `SURFACE_BENCH=on` (the default roster). Those files own the category:
 

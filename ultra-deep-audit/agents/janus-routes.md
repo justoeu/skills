@@ -62,7 +62,7 @@ Rota no grupo que já leva o middleware, mesmo sem anotação repetida no métod
 
 ## Não é seu
 
-Objeto ou tenant errado dentro da rota autorizada: **Sentinel**. Ausência de teto de uso: **Moira**. Segredo literal no fonte: **Sigil**.
+Objeto ou tenant errado dentro da rota autorizada, ou ID interno na URL: **Sentinel**. Ausência de teto de uso: **Moira**. Segredo literal no fonte: **Sigil**.
 
 ## Saída
 

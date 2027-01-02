@@ -24,7 +24,7 @@ You receive **one component** and **one category lens**. Report only complete at
 | `injection` | SQL/command/code injection, XSS, XXE, SSTI, ReDoS, insecure deser, header/log injection, prompt injection into privileged tools |
 | `authorization` | auth bypass, missing object/tenant checks (IDOR), privilege escalation, CSRF, SSRF, open redirect, path traversal, authz races |
 | `crypto-secrets` | weak crypto/RNG, nonce/key reuse, timing leaks, hardcoded secrets, credential logging, insecure token storage |
-| `exposure` | info disclosure, loose file perms on secret paths, verbose errors to clients, mass assignment, debug endpoints in prod |
+| `exposure` | info disclosure, loose file perms on secret paths, verbose errors to clients, mass assignment, debug endpoints in prod, **every internal id in a URL** (`id-in-url`) |
 | `memory-unsafe` | buffer OOB, UAF, integer overflow on size, unsafe FFI, unchecked `unsafe` — only where the language makes it real |
 
 ## Owned by the surface bench
@@ -46,6 +46,8 @@ When `SURFACE_BENCH=off`, those categories are in your lens and you hunt them wi
 
 Keep the rest of the lens: command and code injection, XXE, SSTI, CSRF, SSRF, IDOR, weak crypto that is not a literal secret, info disclosure that is not a route and not a credential.
 
+In the `exposure` lens only, an internal id in a URL (`id-in-url`) is always a candidate, by owner rule, also with login, a correct ownership check, or a UUID. `catalogs/id-in-url.md` has the rule, the severity, and where to look. Walk every route and link of your component; do not sample.
+
 ## Method
 
 1. Read `hot_paths` in full.  
@@ -64,7 +66,7 @@ Uncertainty goes in `confidence` (`low`|`medium`|`high`), never inflated severit
 
 ## Category slugs (prefer these for dedupe)
 
-`sql-injection`, `command-injection`, `code-injection`, `xss`, `xxe`, `ssti`, `redos`, `insecure-deserialization`, `header-injection`, `prompt-injection`, `auth-bypass`, `improper-authorization`, `idor`, `privilege-escalation`, `csrf`, `ssrf`, `open-redirect`, `path-traversal`, `race-condition`, `hardcoded-secret`, `weak-crypto`, `weak-randomness`, `info-disclosure`, `insecure-file-permissions`, `mass-assignment`, `buffer-overflow`, `integer-overflow`, `unsafe-ffi`
+`sql-injection`, `command-injection`, `code-injection`, `xss`, `xxe`, `ssti`, `redos`, `insecure-deserialization`, `header-injection`, `prompt-injection`, `auth-bypass`, `improper-authorization`, `idor`, `privilege-escalation`, `csrf`, `ssrf`, `open-redirect`, `path-traversal`, `race-condition`, `hardcoded-secret`, `weak-crypto`, `weak-randomness`, `info-disclosure`, `id-in-url`, `insecure-file-permissions`, `mass-assignment`, `buffer-overflow`, `integer-overflow`, `unsafe-ffi`
 
 Dedupe key downstream is `(file, line, category)` — novel spellings fail to merge.
 

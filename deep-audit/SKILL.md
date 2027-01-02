@@ -2,7 +2,7 @@
 name: deep-audit
 description: Bateria ultra-deep, multi-agente e adversarial de detecção de problemas — arquitetura, dirty code, complexidade ciclomática/cognitiva, código duplicado, verbosidade/cerimônia, boas práticas por linguagem (idiomas, design patterns, Clean Code/Arch efetivos), segurança com painel adversarial de 3 lentes, performance, N+1, race conditions, memory leaks, backpressure, qualidade de testes, dependências/CVE/latest-stable e bugs clássicos por linguagem. Apuração feita por código (não pelo modelo), report HTML + task tracker, e correção test-first (falha antes, passa depois). Invoque com /deep-audit, /deep-audit --full ou /deep-audit seguido do nome da lente (architecture, quality, security, performance, tests, deps, classic_bugs, ...).
 metadata:
-  version: 3.0.0
+  version: 3.1.0
 ---
 
 # Deep Audit — bateria ultra-deep de detecção de problemas
@@ -115,6 +115,8 @@ Nenhum destes entra no report como achado. Os itens 2, 4 e 6 valem para a lente 
 6. Achado sem caminho completo fonte → guarda → sink com `file:line` nos três pontos.
 7. Palpite de deploy mitigando achado sem evidência no fonte — registra como mitigação possível, não como refutação.
 
+**Exceção do dono:** ID interno exposto em URL (usuário, conta, registro, navegação) é sempre achado, mesmo com login, checagem de dono ou UUID. Os itens 1, 2, 4 e 6 e o teto de severidade não se aplicam. Regra: [`catalogs/id-in-url.md`](catalogs/id-in-url.md).
+
 ## As lentes (o que cada uma caça)
 
 1. **`architecture`** — regra de dependência invertida, entidade cruzando a borda, dependência fora do composition root, ciclo entre módulos, god module.
@@ -123,7 +125,7 @@ Nenhum destes entra no report como achado. Os itens 2, 4 e 6 valem para a lente 
 4. **`duplication`** — duplicação que **já divergiu** (bug latente/ativo), regra de negócio copiada entre camadas ou back/front, clones type-2/3 que mudam juntos. Duplicação inofensiva não é achado.
 5. **`verbosity`** — código que diz pouco com muito: abstração especulativa (1 implementação), wrapper que só delega, boilerplate que a linguagem resolve, comentário que repete o código, parâmetro/flag morto, log ruidoso.
 6. **`best_practices`** — idioma da linguagem mal usado, design pattern aplicado **errado** (não ausente), Clean Code inefetivo (nome/assinatura que mente), Clean Architecture inefetiva no código em stacks tipadas (anemic domain, use case-repasse, porta que espelha o ORM). Catálogo: `catalogs/best-practices.md`.
-7. **`security`** — authz por objeto (IDOR) revalidando posse **dentro da transação que muta**, authN/sessão, injeção/XSS/SSRF/traversal, segredos e permissão de arquivo, mass assignment, exposição de debug/admin, matriz de papéis × endpoints.
+7. **`security`** — authz por objeto (IDOR) revalidando posse **dentro da transação que muta**, authN/sessão, injeção/XSS/SSRF/traversal, segredos e permissão de arquivo, mass assignment, exposição de debug/admin, matriz de papéis × endpoints, **todo ID interno em URL** ([regra](catalogs/id-in-url.md)).
 8. **`performance`** — query sem índice, payload inflado, K round-trips sequenciais, timeout de I/O externo ausente, re-render/refetch evitável. **N+1 não é aqui.**
 9. **`nplus1`** — 1 lista + 1 query/request por item, back e front. Usa `nplus1-check` se disponível; senão segue o procedimento local do Enxame. HIGH bloqueia conclusão.
 10. **`race`** — o que o detector do runtime **não** pega: interleaving raro, panic que escapa do recover, race lógica contra o banco (transição de status sem CAS, consumo single-use, contador check-then-act, lease/fencing incompleto, double-submit sem gate).
@@ -295,7 +297,7 @@ locais estáveis quando desejadas. Não apresente relatório incompleto como apr
 
 Ortogonal ao desfecho: um INFO pode ser corrigido, um LOW pode ser aceito.
 
-**Teto de severidade:** a severidade global nunca excede o impacto demonstrado — likelihood×impact do caminho provado, não desvio de checklist. Discriminador HIGH/MEDIUM: o resultado demonstrado derrota COMPLETAMENTE um controle explícito com consequência real (bypass de authz, leitura/escrita cross-tenant, execução de script afetando outros), ou apenas enfraquece? Se você não consegue declarar o dano concreto, a severidade é menor do que parece.
+**Teto de severidade:** a severidade global nunca excede o impacto demonstrado — likelihood×impact do caminho provado, não desvio de checklist. Discriminador HIGH/MEDIUM: o resultado demonstrado derrota COMPLETAMENTE um controle explícito com consequência real (bypass de authz, leitura/escrita cross-tenant, execução de script afetando outros), ou apenas enfraquece? Se você não consegue declarar o dano concreto, a severidade é menor do que parece. A categoria `id-in-url` tem severidade própria, definida pelo dono em `catalogs/id-in-url.md`.
 
 - **HIGH** — caminho quente ou alcançável sem auth; crash, corrupção, DoS (memória/conexões/cardinalidade), vazamento de dado sensível, bypass de authz. **Bloqueia a conclusão.**
 - **MEDIUM** — impacto limitado por paginação/batch/escopo pequeno, ou caminho morno.
