@@ -11,7 +11,7 @@ description: >
   Use para /make-me-happy ou /mmh e implementação de uma mudança definida;
   não para auditoria isolada, consulta sobre Git ou simples uso de worktrees.
 metadata:
-  version: 1.17.0
+  version: 1.18.0
   aliases: mmh
 ---
 
@@ -35,6 +35,10 @@ para os scripts; sem Git, use o fallback inline documentado abaixo. Os caminhos
   o padrão documentado do repo prevalece sobre todos.
   A arquitetura existente do app é a base de toda escolha; abordagem "melhor" que a
   mapeada é sugestão a perguntar, nunca troca silenciosa.
+- **URL nova não leva ID interno** (usuário, conta, registro, navegação), nem com login ou UUID. Siga
+  [id-in-url](catalogs/id-in-url.md). Aqui a spec e o padrão documentado do repo não prevalecem: se pedem ID na URL,
+  pergunte antes de implementar. Só o usuário abre exceção, por rota. Registre na spec a
+  resposta, seja a exceção ou a URL nova com a referência pública, antes de planejar.
 - Um spec existente ou o pedido suficientemente definido pode ser usado diretamente.
   Sem definição suficiente, explore o necessário e escreva um draft; só avance quando
   as decisões materiais estiverem resolvidas. Recusa de qualquer spec encerra este
@@ -86,6 +90,8 @@ para pack fechado; preserve o relatório histórico.
 identifica apenas a execução ativa.
 Com mais de um pack aberto e sem contexto para escolher, apresente os candidatos; não
 misture os artefatos.
+Se o `summary` de `hooks/security.json` não cita a conferência de ID em URL, a run é anterior à 1.18: siga a
+[regra de retomada](references/lifecycle.md#gates-finais) antes de continuar, mesmo que o próximo passo seja `close`.
 
 | Próximo passo | Ação |
 |---|---|

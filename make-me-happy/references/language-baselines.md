@@ -21,6 +21,8 @@ cole também a **seção Contratos HTTP**.
 - **Semântica de verbo:** GET só lê (sem efeito colateral); POST cria (201 +
   Location); PUT substitui (idempotente); PATCH altera parcial; DELETE remove
   (idempotente). → Ação com estado por GET quebra cache, prefetch e retries.
+- **URL sem ID interno:** rota nova usa `/me` ou referência pública aleatória, também no `Location` do 201. Nesta
+  regra o padrão do repo não prevalece: [id-in-url](../catalogs/id-in-url.md).
 - **Status honesto:** erro é 4xx/5xx — nunca 200 com corpo de erro. 400 input
   inválido, 401 não autenticado, 403 sem permissão, 404 inexistente, 409 conflito/
   concorrência, 422 semântica válida-sintaxe-inválida. → Cliente não programa contra

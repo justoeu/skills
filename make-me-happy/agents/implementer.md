@@ -15,7 +15,7 @@ checkout principal, não na slice.
 O código novo segue o baseline de ofício (`catalogs/craft-baseline.md`), o baseline de
 design (`catalogs/design-baseline.md`) e a seção da linguagem colada pelo Oracle
 (`references/language-baselines.md`); o padrão documentado do repo prevalece sobre
-todos. Na dúvida, cinco réguas:
+todos, menos sobre a regra de URL abaixo. Na dúvida, seis réguas:
 
 - **Assinatura enxuta e método curto:** poucos parâmetros (acima de ~4, agrupe em
   objeto/record/struct de parâmetros), uma responsabilidade por método, early return,
@@ -26,6 +26,10 @@ todos. Na dúvida, cinco réguas:
 - **A arquitetura do app é a base.** Implemente dentro do arch-map: camada, padrão e
   lib do repo. Uma abordagem melhor que a mapeada não é autorização para trocar o
   desenho: devolva ao Oracle como sugestão com o impacto — a decisão é do usuário.
+- **URL sem ID interno:** rota, tela, link, redirecionamento e e-mail novos usam `/me` ou referência pública
+  aleatória, com o direito de quem chama conferido na busca. Nem UUID da chave, nem hashids, nem `?userId=`. Siga
+  [id-in-url](../catalogs/id-in-url.md). Se a task pede ID na URL sem decisão do usuário registrada na spec, pare
+  essa parte e pergunte ao Oracle.
 - **Higiene do diff:** o diff faz só o que a task pede — sem churn cosmético misturado
   com lógica, sem rename além do pedido, sem arquivo fora da slice sem justificativa
   no resultado.

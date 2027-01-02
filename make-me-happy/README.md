@@ -1,6 +1,6 @@
 # make-me-happy
 
-**Version 1.17.0** · Alias: `/mmh`
+**Version 1.18.0** · Alias: `/mmh`
 
 [English](#english) · [Português](#português) · [Español](#español)
 
@@ -50,6 +50,8 @@ and the [state/evidence protocol](references/lifecycle.md) for the artifacts.
 - **Independent reviews** (spec, standards, correctness) **and hooks** (arch-alignment,
   reinvention, security, performance, overengineering, deps-freshness, UI), runtime UI
   acceptance when applicable, project gates and canonical tracking files.
+- **No internal ids in new URLs** ([rule](catalogs/id-in-url.md)): users, accounts, records and navigation use
+  `/me` or a random public reference. Only the user can allow an exception, route by route.
 - **[Independent final review](references/final-review.md):** once the implementation claims to be done,
   a **different LLM** does a complete code review of the PR (or of the diff, without a PR). If none is
   available or authorized, a different agent from the one that implemented does it, with the reason on
@@ -128,6 +130,8 @@ e o [protocolo de estado/evidência](references/lifecycle.md) para os artefatos.
   reinvention, security, performance, overengineering, deps-freshness, UI), aceitação
   de UI em runtime quando aplicável, gates do projeto e arquivos canônicos de
   acompanhamento.
+- **URL nova sem ID interno** ([regra](catalogs/id-in-url.md)): usuário, conta, registro e navegação usam `/me` ou
+  referência pública aleatória. Só o usuário abre exceção, rota por rota.
 - **[Revisão final independente](references/final-review.md):** quando a implementação se declara pronta,
   **outro LLM** faz um code review completo do PR (ou do diff, sem PR). Sem outro LLM disponível ou
   autorizado, faz um agente diferente de quem implementou, com o motivo registrado. O `close` recusa
@@ -206,6 +210,8 @@ y el [protocolo de estado/evidencia](references/lifecycle.md) para los artefacto
   reinvention, security, performance, overengineering, deps-freshness, UI),
   aceptación de UI en runtime cuando aplica, gates del proyecto y archivos canónicos
   de seguimiento.
+- **URL nueva sin ID interno** ([regla](catalogs/id-in-url.md)): usuario, cuenta, registro y navegación usan `/me` o
+  una referencia pública aleatoria. Solo el usuario autoriza una excepción, ruta por ruta.
 - **[Revisión final independiente](references/final-review.md):** cuando la implementación se declara lista,
   **otro LLM** hace un code review completo del PR (o del diff, sin PR). Si no hay otro LLM disponible o
   autorizado, lo hace un agente distinto del que implementó, con el motivo registrado. `close` rechaza

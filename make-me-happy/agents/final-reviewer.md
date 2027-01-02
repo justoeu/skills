@@ -30,6 +30,18 @@ Leia **cada** arquivo de `files` no diff e o código ao redor em `repo/`. Procur
 3. **Regressão:** chamador, contrato, dado persistido ou configuração que a mudança quebra.
 4. **Segurança:** entrada sem validação, autorização por recurso, injeção, segredo, dependência,
    script de instalação, CI e configuração de agente adicionados.
+   **URL que o diff cria ou altera com ID interno é achado `high`, sempre:** ID de usuário, conta, tenant, registro
+   ou navegação em rota, tela, link, redirecionamento ou e-mail, no path, na query ou no fragmento. Conta também
+   nome de usuário, slug de conta ou de tenant, e-mail, CPF, UUID que é a própria chave e ID só codificado (hashids, base64). Login, checagem de dono,
+   rota de administrador e padrão do projeto não descartam. Não é achado: `/me`, segmento fixo, número de página,
+   slug de conteúdo público, referência pública aleatória (122 bits ou mais, como UUIDv4) separada da chave, ID emitido por terceiro na URL dele,
+   código de teste, nem a rota que `spec.md` nomeia em uma linha
+   `Decisão do usuário: manter ID em URL em <rota>`. Rota que já existia igual na base também não é achado, nem com a
+   linha movida, o arquivo renomeado ou só o handler alterado: compare com as linhas removidas e cite-a no `summary`.
+   Link, tela, redirecionamento ou e-mail novo com ID é achado, mesmo apontando para rota antiga.
+   Sem `diff.patch`, trate como nova a URL que `spec.md` ou as tasks mandam criar ou alterar; as outras vão no `summary` como não verificadas.
+   `/me` e referência pública (coluna, migração, preenchimento) no lugar de um ID, citados ou não em `spec.md`, são
+   esta regra, não desvio do pedido.
 5. **Desempenho:** consulta ou chamada em laço, leitura sem limite, trabalho repetido.
 6. **Testes:** comportamento novo sem teste, teste que não falharia com o defeito, asserção vazia.
 7. **Manutenção:** duplicação do que já existe, complexidade sem uso, mudança fora do escopo.

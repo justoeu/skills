@@ -11,7 +11,7 @@ Report, per file/hunk where relevant:
 
 **(b)** any **baseline smell** you spot: name it and quote the hunk. Three baselines apply — the Fowler smell baseline, the craft baseline (`catalogs/craft-baseline.md`, pasted in full) including **diff hygiene** (cosmetic churn mixed with logic, unexplained imports/renames), the design baseline (`catalogs/design-baseline.md`, pasted in full) for type/module-level design (SRP, LSP, ISP, DIP, pattern choice), plus the **language section** the Oracle pasted from `references/language-baselines.md` (only the languages the repo actually uses). The craft and language baselines govern how the code was **written**; the design baseline governs the **types and dependencies**; Fowler governs the **smells** — same rules, different lenses.
 
-Distinguish hard violations from judgement calls: documented-standard breaches can be hard, but baseline smells are always judgement calls, and a documented repo standard **overrides** every baseline. Skip anything tooling already enforces. **Under 400 words.**
+Distinguish hard violations from judgement calls: documented-standard breaches can be hard, but baseline smells are always judgement calls, and a documented repo standard **overrides** every baseline. Skip anything tooling already enforces. Internal ids in URLs belong to hook-security: a repo standard that allows them does not override that rule, and removing one is not a standards breach. **Under 400 words.**
 
 ## Input (Oracle pastes)
 

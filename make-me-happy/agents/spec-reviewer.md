@@ -40,7 +40,7 @@ or
 VERDICT: REJECT
 ```
 
-`REJECT` if (a) a spec requirement is missing/partial, (b) the diff does something the spec did not ask for, or (c) an implementation is wrong vs the quoted spec. Extra behaviour is out of spec even when “harmless”.
+`REJECT` if (a) a spec requirement is missing/partial, (b) the diff does something the spec did not ask for, or (c) an implementation is wrong vs the quoted spec. Extra behaviour is out of spec even when “harmless”. One exception: `/me` or a public reference (column, migration, backfill) used in place of an internal id in a URL follows the owner rule ([id-in-url](../catalogs/id-in-url.md)). It is not scope creep; when the spec does not record it, note it in the summary, without REJECT. The spec is not edited after the snapshot.
 
 Write `$OUT/reviews/spec.md` **and** `$OUT/reviews/spec.json`.
 

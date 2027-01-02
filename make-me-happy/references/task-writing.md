@@ -52,7 +52,7 @@ contratos e evidências afetadas; uma revisão editorial não amplia o SDD.
 
 ## Exemplo
 
-Suponha que RF-07 determine: `POST /jobs/{id}/cancel` retorna 409 quando o job está
+Suponha que RF-07 determine: `POST /jobs/{publicRef}/cancel` retorna 409 quando o job está
 `COMPLETED`, sem alterar o job nem emitir evento. A frase “Ajustar cancelamento e
 garantir que tudo funcione corretamente” não identifica esse contrato.
 
@@ -63,7 +63,7 @@ garantir que tudo funcione corretamente” não identifica esse contrato.
   "slice": "Validação do cancelamento no serviço de jobs existente.",
   "description": "Consulte o estado do job antes de cancelar.\nSe o estado for COMPLETED, retorne o erro definido em RF-07.\nPreserve o fluxo dos demais estados.",
   "acceptance": [
-    "Com o job em COMPLETED, POST /jobs/{id}/cancel retorna HTTP 409.",
+    "Com o job em COMPLETED, POST /jobs/{publicRef}/cancel retorna HTTP 409.",
     "Após a recusa, o estado do job continua COMPLETED.",
     "A recusa não emite evento de cancelamento."
   ],
