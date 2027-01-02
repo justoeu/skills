@@ -141,6 +141,23 @@ test("the reply of a six-phase hunter (units) or coverage critic (missing_units)
   assert.match(fs.readFileSync(path.join(dir, "r", "run-agents.log"), "utf8"), /error: .*no JSON object with a `findings` array/);
 });
 
+test("agents that start in the same millisecond each get their own prompt", () => {
+  const { spawnSync } = require("node:child_process");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-same-ms-"));
+  const packets = path.join(dir, "p");
+  fs.mkdirSync(packets);
+  const names = ["u001", "u002", "u003", "u004"];
+  for (const name of names) fs.writeFileSync(path.join(packets, `${name}.md`), "instructions\n=== REVIEW DATA ===\ndata\n");
+  const clock = path.join(dir, "clock.cjs");
+  fs.writeFileSync(clock, "Date.now = () => 1767000000000;\n");
+  const agent = path.join(dir, "agent.sh");
+  fs.writeFileSync(agent, `#!/bin/sh\nsleep 0.3\nn=$(grep -o 'u00[1-4]\\.md' "$1" | head -1)\nprintf '{"findings": [], "notes": ["%s"]}' "$n"\n`, { mode: 0o755 });
+  const r = spawnSync(process.execPath, ["--require", clock, path.join(__dirname, "run-agents.cjs"), "--harness", "command", "--command", `${agent} {prompt_file}`,
+    "--packets", packets, "--replies", path.join(dir, "r"), "--repo", dir, "--marker", "=== REVIEW DATA ===", "--retries", "0", "--yes"], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  for (const name of names) assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, "r", `${name}.txt`), "utf8")).notes, [`${name}.md`]);
+});
+
 test("a reply that is not valid JSON is not saved: it is no reply, the retry runs, and the text stays in raw/", async () => {
   const { spawnSync } = require("node:child_process");
   const { invalidReply } = require("./run-agents.cjs");
